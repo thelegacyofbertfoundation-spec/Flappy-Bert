@@ -35,6 +35,7 @@ const { parseGhost, buildStartParam, formatChallengeMessage } = require('./lib/g
 const { renderLeaderboardCard, renderPlayerCard, renderTournamentCard } = require('./leaderboard-card');
 const { effectiveResetSince } = require('./lib/tournament-reset');
 const { safeSend, throttleKey } = require('./lib/safe-send');
+const { rulesVerdict } = require('./lib/rules-gate');
 const { parseResetCommand } = require('./lib/reset-tournament-guard');
 
 // ── Crash safety (FIX 2) ────────────────────────────────────────────
@@ -1002,6 +1003,16 @@ app.post('/api/tournament/:id/score', rateLimit(10, 60000), (req, res) => {
     const verified = requireVerifiedUser(req, res);
     if (!verified) return;
     const telegram_id = verified.id;
+
+    // Season ruleset gate (lib/rules-gate) — a tournament config entry may
+    // require a minimum client rules version; stale open clients (old
+    // competitive rules) are rejected and heal on next mini-app open.
+    const minRules = tournamentConfigById.get(t.id)?.minRulesVersion;
+    const rules = rulesVerdict(minRules, req.body.rules_version);
+    if (!rules.ok) {
+      console.log(`🚫 Tournament score REJECTED [${telegram_id}]: reason=${rules.reason} (client rules ${req.body.rules_version} < ${minRules})`);
+      return res.status(403).json({ error: 'Score rejected', reason: rules.reason });
+    }
 
     const { score, level, coins_earned, session_id } = req.body;
     if (score == null) {

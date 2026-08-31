@@ -35,6 +35,7 @@
     "sponsor": "Dr. Inker LABS",
     "startTime": "2026-09-01T00:00:00Z",
     "endTime": "2026-12-01T00:00:00Z",
-    "prizes": [100, 60, 40, 30, 20]
+    "prizes": [100, 60, 40, 30, 20],
+    "minRulesVersion": 5
   }
 ]

@@ -2502,7 +2502,9 @@ function showGameOverScreen() {
   // FEATURED_TOURNAMENT, which is filtered through a 7-day window and could
   // disagree with submit at rollover boundaries.
   const tournEl = document.getElementById('goTournament');
-  const liveTourn = (typeof ALL_TOURNAMENTS !== 'undefined') ? ALL_TOURNAMENTS.find(t => t.status === 'live') : null;
+  const liveTourn = (typeof ALL_TOURNAMENTS !== 'undefined')
+    ? ALL_TOURNAMENTS.find(t => t.status === 'live' && !(t.end_time && Date.parse(t.end_time) <= Date.now()))
+    : null;
   if (liveTourn) {
     tournEl.textContent = '\u{1F3DF} ' + String(liveTourn.name || '').toUpperCase() + ' \u{2014} SCORE SUBMITTED!';
     tournEl.style.display = 'block';
@@ -4565,6 +4567,13 @@ function getCountdownString(targetMs, fromMs) {
 // to the constant), and is re-checked every tick via updateTournamentUI's
 // 1s interval — so it flips on its own with no redeploy. Counter never
 // reverts. Mirror: tests/lib/season-label.js.
+// Client competitive-ruleset version — sent with tournament submits; a
+// tournament config entry may carry minRulesVersion and the server rejects
+// older clients (Season 5 changed scoring rules client-side, so a mini-app
+// session still open across the boundary must not score on the new prize
+// board with old rules). Keep in sync with lib/rules-gate.js.
+const RULES_VERSION = 5;
+
 const SEASON_BOUNDARIES = [
   { n: 4, id: 'summer-session-2026', fallbackMs: Date.parse('2026-06-01T00:00:00Z') },
   { n: 5, id: 'autumn-arc-2026', fallbackMs: Date.parse('2026-09-01T00:00:00Z') },
@@ -4830,7 +4839,10 @@ function maybeShowResetNote(listEl, tournament) {
 }
 
 async function submitTournamentScore(score, level, coinsEarned) {
-  const live = ALL_TOURNAMENTS.find(t => t.status === 'live');
+  // Cached status can be up to 5 min stale — never submit to a tournament
+  // whose own end_time has already passed (midnight-rollover guard).
+  const live = ALL_TOURNAMENTS.find(t => t.status === 'live'
+    && !(t.end_time && Date.parse(t.end_time) <= Date.now()));
   if (!live) return;
   const user = getTelegramUser();
   if (!user) return;
@@ -4845,6 +4857,7 @@ async function submitTournamentScore(score, level, coinsEarned) {
         score, level, coins_earned: coinsEarned,
         session_id: _gameSession,
         scoreMultiplier: G.scoreMultiplier,
+        rules_version: RULES_VERSION,
         init_data: getTelegramInitData(),
       }),
     });

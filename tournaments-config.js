@@ -20,6 +20,9 @@ function validateTournament(obj) {
   if (obj.prizes !== undefined) {
     if (!Array.isArray(obj.prizes) || obj.prizes.some((p) => typeof p !== 'number' || !Number.isFinite(p) || p < 0)) return false;
   }
+  if (obj.minRulesVersion !== undefined) {
+    if (!Number.isInteger(obj.minRulesVersion) || obj.minRulesVersion < 1) return false;
+  }
   return true;
 }
 
