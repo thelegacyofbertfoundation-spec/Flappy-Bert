@@ -99,6 +99,51 @@ html, body {
   text-shadow: 0 0 10px rgba(255,184,0,0.4);
 }
 
+/* Season 5 menu polish */
+.menu-hero { animation: heroBob 2.6s ease-in-out infinite; }
+@keyframes heroBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+.menu-season::before { content: '\1F342\00a0'; }
+.menu-season::after { content: '\00a0\1F342'; }
+.btn-play {
+  font-size: clamp(12px, 3vw, 17px);
+  padding: 18px 40px;
+  min-width: 230px;
+}
+.btn.btn-link {
+  background: none;
+  border: none;
+  box-shadow: none;
+  color: #cd7f32;
+  font-size: clamp(7px, 1.8vw, 10px);
+  opacity: 0.8;
+  min-width: 0;
+  padding: 8px 12px;
+}
+.btn.btn-link:active { transform: scale(0.95); opacity: 1; }
+.btn-primary, .btn-secondary, .btn-gold {
+  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px),
+    calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+}
+#menuLeaves { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.menu-leaf {
+  position: absolute;
+  top: -30px;
+  font-size: 14px;
+  opacity: 0.7;
+  animation: leafFall linear infinite;
+  filter: saturate(1.2);
+}
+@keyframes leafFall {
+  0%   { transform: translateY(-5vh) translateX(0) rotate(0deg); }
+  25%  { transform: translateY(25vh) translateX(24px) rotate(90deg); }
+  50%  { transform: translateY(50vh) translateX(-18px) rotate(200deg); }
+  75%  { transform: translateY(75vh) translateX(20px) rotate(300deg); }
+  100% { transform: translateY(108vh) translateX(-10px) rotate(420deg); }
+}
+
 .btn {
   font-family: var(--font);
   font-size: clamp(9px, 2.2vw, 13px);
@@ -712,19 +757,20 @@ html, body {
 
 <!-- Main Menu -->
 <div class="overlay active" id="menuOverlay">
-  <div style="margin-bottom: 20px;">
+  <div id="menuLeaves" aria-hidden="true"></div>
+  <div class="menu-hero" style="margin-bottom: 12px;">
     <img id="menuBertImg" style="width: clamp(100px,25vw,160px); image-rendering: pixelated; filter: drop-shadow(0 0 20px rgba(255,107,53,0.4));">
   </div>
   <div class="menu-title">FLAPPY BERT</div>
   <div class="menu-season" id="menuSeason">SEASON 3</div>
   <div class="menu-subtitle">FLAP TO EARN</div>
-  <button class="btn btn-primary" onclick="startGame()">&#9654; PLAY</button>
-  <button class="btn btn-secondary" onclick="showShop()">&#x1F6D2; SHOP</button>
-  <button class="btn btn-secondary" onclick="showChallenges()" style="border-color:var(--accent2);color:var(--accent2)">&#x1F3AF; CHALLENGES</button>
-  <button class="btn btn-gold" onclick="showLeaderboard()">&#x1F3C6; RANKINGS</button>
-  <button class="btn btn-secondary" onclick="showTournament(true)" style="border-color:#cd7f32;color:#cd7f32">&#x1F4DC; PAST TOURNAMENTS</button>
+  <button class="btn btn-primary btn-play" onclick="startGame()">&#9654; PLAY</button>
   <button class="btn btn-secondary" id="tournamentBtn" onclick="showTournament()" style="display:none;border-color:#ffd700;color:#ffd700;animation:pulse 2s infinite">&#x1F3DF; TOURNAMENT</button>
   <div id="tournamentStatus" style="font-size:clamp(5px,1.2vw,7px);color:#ffd700;margin-top:4px;display:none"></div>
+  <button class="btn btn-gold" onclick="showLeaderboard()">&#x1F3C6; RANKINGS</button>
+  <button class="btn btn-secondary" onclick="showShop()">&#x1F6D2; SHOP</button>
+  <button class="btn btn-secondary" onclick="showChallenges()" style="border-color:var(--accent2);color:var(--accent2)">&#x1F3AF; CHALLENGES</button>
+  <button class="btn btn-link" onclick="showTournament(true)">&#x1F4DC; PAST TOURNAMENTS</button>
   <div id="menuStreak" style="font-size:clamp(6px,1.4vw,8px);color:var(--accent2);margin-top:10px;display:none">&#x1F525; STREAK: <span id="menuStreakCount">0</span> <span id="menuStreakUnit">DAYS</span></div>
   <div style="margin-top:24px;opacity:0.35;text-align:center">
     <div style="font-size:clamp(5px,1.2vw,7px);color:#7a7e9a;letter-spacing:2px">BUILT BY</div>
@@ -1023,7 +1069,35 @@ function init() {
   G.ctx = G.canvas.getContext('2d');
   
   document.getElementById('menuBertImg').src = MENU_B64;
-  
+
+  // Season 5 menu polish: animate the hero with the PixelLab flap frames
+  // (falls back to the static MENU_B64 set above if frames never decode),
+  // and drift autumn leaves down the menu.
+  (function menuHeroLoop() {
+    let fi = 0;
+    setInterval(() => {
+      const menuUp = document.getElementById('menuOverlay').classList.contains('active');
+      if (!menuUp || typeof bertFlapReady !== 'function' || !bertFlapReady()) return;
+      fi = (fi + 1) % BERT_FLAP_B64.length;
+      document.getElementById('menuBertImg').src = BERT_FLAP_B64[fi];
+    }, 140);
+  })();
+  (function menuLeaves() {
+    const host = document.getElementById('menuLeaves');
+    if (!host) return;
+    const glyphs = ['\u{1F342}', '\u{1F341}', '\u{1F342}'];
+    for (let i = 0; i < 9; i++) {
+      const leaf = document.createElement('span');
+      leaf.className = 'menu-leaf';
+      leaf.textContent = glyphs[i % glyphs.length];
+      leaf.style.left = (4 + (i * 37) % 92) + '%';
+      leaf.style.animationDuration = (7 + (i * 1.7) % 6).toFixed(1) + 's';
+      leaf.style.animationDelay = '-' + ((i * 2.3) % 9).toFixed(1) + 's';
+      leaf.style.fontSize = (11 + (i * 3) % 8) + 'px';
+      host.appendChild(leaf);
+    }
+  })();
+
   loadData();
   loadConfig();
   updateCoinDisplay();
