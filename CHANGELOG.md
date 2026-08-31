@@ -1,5 +1,46 @@
 # Flappy Bert Changelog
 
+## 2026-08-31 — SEASON 5: The Autumn Arc (deployed at the 00:00 UTC Sep 1 boundary)
+
+The biggest update since launch, shipped in one reviewed package at the exact
+moment the Summer Session ended (deferred balance changes were policy-gated to
+this boundary).
+
+**New season.** The Autumn Arc: Sep 1 – Dec 1 UTC, prizes $100/60/40/30/20,
+fresh board. Menu label auto-flips SEASON 4 → SEASON 5 (boundary-list
+`SEASON_BOUNDARIES`, config-derived).
+
+**Season 5 rules (the four gated balance changes):**
+- Shop multipliers now multiply **COINS, not score** — both boards are
+  pure-skill; FRENZY is the only score multiplier. Purchased uses carry over.
+- Difficulty resumes past the old plateau: speed +0.1/level for 21..30 (top
+  6.5 at score ~290, was flat 5.5 from 110); pipe-interval floor 60 frames
+  from level 25. Gap floor stays 110px.
+- Coin economy: single-count law (in-run earnings bank ONCE at game over —
+  the old live+re-bank double-count is gone), flat +5 combo bonus (was
+  quadratic), pickups scale with the coin multiplier.
+- Server score-rate cap 5/sec → 3/sec.
+
+**New dynamics:**
+- **LASER JEET** (level 25+): locks to your row, telegraphs a 1.25s charge,
+  then fires a horizontal beam. Change altitude during the charge.
+- **SLOW-MO powerup** (level 5+): the whole world runs at 0.6x for ~6s.
+
+**Season 5 world art (PixelLab):** full parallax city — mountains, skyline,
+rooftops, ground — in three day-cycle bands (day/dusk/night) that crossfade
+as your run travels through the cycle (day by 40, then cycling on deep runs);
+sunset horizon glow; machined pipes with sprite caps; sprite laser + slow-mo
+tokens. Menu: animated flap hero, falling autumn leaves, PLAY-first layout.
+
+**Integrity:** a season ruleset gate (tournament config `minRulesVersion`)
+rejects submits from clients still running pre-Season-5 competitive rules
+(reopen the mini-app to heal); clients never submit to a tournament past its
+own end time even on a stale cache.
+
+Tests 127 → 176. Spec: `docs/superpowers/specs/2026-08-31-season5-autumn-arc-design.md`.
+Reviewed by Codex (2 terra rounds + sol@xhigh pre-deploy recon + follow-ups)
+with all findings fixed or adjudicated in CLAUDE.md.
+
 ## 2026-07-10 — Faster Speed Progression (owner-approved mid-tournament)
 
 The speed ramp is now **+0.25/level (was +0.15)**; the cap is unchanged, so

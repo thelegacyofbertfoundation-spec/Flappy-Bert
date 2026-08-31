@@ -10,11 +10,12 @@ Companion docs: `CLAUDE.md` §"Mid-tournament fix policy" (the hard gate),
 
 ---
 
-## 🚦 GATED: do NOT ship before Sep 1 (Summer Session ends)
+## ✅ SHIPPED 2026-08-31 — the Sep-1 gated set went out at the boundary
 
-These change difficulty or competitive access mid-race and would advantage
-scores already on the board. Ship together at the season boundary, announced
-as next season's rules.
+All four items below shipped in the Season 5 boundary package (see
+CHANGELOG 2026-08-31; multiplier resolution: shop multipliers became COIN
+multipliers). Kept for the record; the section is closed. The standing
+per-season gate rule now lives in CLAUDE.md §"Mid-tournament fix policy".
 
 1. **Remove the shop 2x multiplier's effect on tournament scoring.**
    A 750-coin consumable halves the pipe-passes needed to reach the 500 cap on
