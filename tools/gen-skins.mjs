@@ -18,9 +18,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const SKINS5 = [
   { id: 'knight', name: 'KNIGHT BERT', prompt: 'same small flying pom dog character, now wearing shining silver knight plate armor with a red plume on his helmet, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
-  { id: 'wizard', name: 'WIZARD BERT', prompt: 'same small flying pom dog character, now wearing a deep purple wizard robe and a pointed star-covered wizard hat, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
-  { id: 'ninja', name: 'NINJA BERT', prompt: 'same small flying pom dog character, now wearing a black ninja gi with a long flowing red scarf, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
-  { id: 'astro', name: 'ASTRO BERT', prompt: 'same small flying pom dog character, now wearing a white astronaut space suit with an open glass bubble helmet, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
+  { id: 'wizard', name: 'WIZARD BERT', strength: 115, prompt: 'same small flying pom dog character dressed as a wizard: FULL deep-purple robe covering the body (no blue hoodie) and a tall pointed purple wizard hat with yellow stars, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
+  { id: 'ninja', name: 'NINJA BERT', strength: 115, prompt: 'same small flying pom dog character dressed as a ninja: black gi covering the body, black hood-mask over the head showing only the eyes, long red scarf trailing behind, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
+  { id: 'pumpkin', name: 'PUMPKIN BERT', strength: 120, prompt: 'same small flying pom dog character dressed in an orange pumpkin costume: round ribbed orange pumpkin body suit with a green leafy stem hat, the dog face clearly visible, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
   { id: 'dragon', name: 'DRAGON BERT', prompt: 'same small flying pom dog character, now wearing a green dragon costume onesie with tiny dragon wings and a horned hood, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
   { id: 'king', name: 'KING BERT', prompt: 'same small flying pom dog character, now wearing a golden royal crown and a flowing red velvet cape with gold trim, keep the exact pose, tail and proportions, 16-bit pixel art, transparent background' },
 ];
@@ -75,7 +75,7 @@ if (phase === 'theme') {
       image_size: { width: W, height: HH },
       no_background: true,
       init_image: { base64: baseB64 },
-      init_image_strength: 140,
+      init_image_strength: s.strength || 140,
       text_guidance_scale: 8,
     });
     const lr = resp.image ? resp : await waitJob(resp.id, s.id);
@@ -97,23 +97,19 @@ if (phase === 'theme') {
     }
     console.log(`animate ${s.id} (${fi.width}x${fi.height}) ...`);
     const resp = await post(PL.ENDPOINTS.animate, PL.bodyForAnimate({
-      description: `small pom dog character in a ${s.name.toLowerCase()} costume`,
-      action: 'flapping and hovering in place, wings-arms beating, tail wagging',
       firstFrameB64: png.toString('base64'),
+      action: 'flapping and hovering in place, tail wagging',
       frames: 4,
-      size: { width: fi.width, height: fi.height },
     }));
-    const lr = resp.images ? resp : await waitJob(resp.id, s.id);
-    const imgs = lr.images || [];
+    // Same contract as pl-gen.mjs: background_job_id, and last_response.images
+    // is the COMPLETE frame set (input frame included).
+    const job = await waitJob(resp.background_job_id, s.id);
+    const imgs = (job.images || []).map((im) => Buffer.from(im.base64, 'base64'));
     if (imgs.length === 0) throw new Error(`${s.id}: no frames`);
-    // frame_0 = the themed base; then the generated frames.
-    writeFileSync(join(ASSETS, s.id, 'frame_0.png'), png);
-    imgs.forEach((im, i) => {
-      writeFileSync(join(ASSETS, s.id, `frame_${i + 1}.png`), Buffer.from(im.base64, 'base64'));
-    });
-    const all = [PL.decodePng(png), ...imgs.map((im) => PL.decodePng(Buffer.from(im.base64, 'base64')))];
+    imgs.forEach((buf, i) => writeFileSync(join(ASSETS, s.id, `frame_${i}.png`), buf));
+    const all = imgs.map((b) => PL.decodePng(b));
     writeFileSync(join(OUT, s.id, 'sheet.png'), PL.contactSheet(all, { cols: all.length, scale: 2 }));
-    console.log(`  -> ${imgs.length + 1} frames + sheet`);
+    console.log(`  -> ${imgs.length} frames + sheet`);
   }
 } else {
   console.error('usage: gen-skins.mjs theme|animate [skinId ...]');

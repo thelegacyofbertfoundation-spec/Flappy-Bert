@@ -2,7 +2,7 @@
 // inject-season5-art.mjs — embed the Season 5 world-art strips + new sprites
 // into flappy_bert.html as base64. RE-INJECTABLE: an existing Season 5 block
 // is replaced in place, so iterate on assets and re-run freely.
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 
 const b64 = (f) => 'data:image/png;base64,' + readFileSync(f).toString('base64');
 const HTML = 'flappy_bert.html';
@@ -18,7 +18,19 @@ for (const band of bands) {
   }
 }
 
-const block = `${START} (2026-08-31) — world strips (3 day-cycle bands) + laser/slow-mo/pipe-cap sprites; every draw sits behind its procedural fallback =====
+// Premium sprite skins (optional — embedded only for skin dirs that exist).
+const skinDirs = existsSync('assets/pixellab/skins')
+  ? readdirSync('assets/pixellab/skins', { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name)
+  : [];
+const skinEntries = skinDirs.map((id) => {
+  const frames = readdirSync(`assets/pixellab/skins/${id}`)
+    .filter((f) => /^frame_\d+\.png$/.test(f))
+    .sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]))
+    .map((f) => `'${b64(`assets/pixellab/skins/${id}/${f}`)}'`);
+  return `    ${id}: [\n      ${frames.join(',\n      ')}\n    ]`;
+});
+
+const block = `${START} (2026-08-31) — world strips (3 day-cycle bands) + laser/slow-mo/pipe-cap sprites + premium skin frames; every draw sits behind its procedural fallback =====
 const S5_ART = {};
 {
   const _d = {
@@ -37,6 +49,23 @@ function s5WorldReady() { return s5BandReady('day') && s5BandReady('dusk') && s5
     slowmo: '${b64('assets/pixellab/slowmo.png')}'
   };
   for (const k in _s) { const im = new Image(); im.src = _s[k]; PL_SPR[k] = im; }
+}
+// Season 5 premium skins: per-skin animated frame sets. skinFramesReady(id)
+// gates the sprite-skin draw path (tint fallback otherwise).
+const SKIN_FRAMES = {};
+{
+  const _sk = {
+${skinEntries.join(',\n')}
+  };
+  for (const id in _sk) {
+    SKIN_FRAMES[id] = _sk[id].map((s) => { const im = new Image(); im.src = s; return im; });
+  }
+}
+function skinFramesReady(id) {
+  const fr = SKIN_FRAMES[id];
+  if (!fr || !fr.length) return false;
+  for (const im of fr) if (!(im.complete && im.naturalWidth > 0)) return false;
+  return true;
 }
 ${END}`;
 
