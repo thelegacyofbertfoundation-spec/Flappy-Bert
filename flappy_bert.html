@@ -531,6 +531,15 @@ html, body {
 .frenzy-pill-bar-fill {
   background: linear-gradient(90deg, #ffb800, #fff3b0);
 }
+.slowmo-pill {
+  top: 120px; /* stacked below the frenzy pill (top:86px, ~31px tall) */
+  background: rgba(0, 30, 60, 0.85);
+  border-color: #4db8ff;
+  box-shadow: 0 0 12px rgba(77, 184, 255, 0.55);
+}
+.slowmo-pill-bar-fill {
+  background: linear-gradient(90deg, #2288dd, #bfe6ff);
+}
 .ghost-pill {
   position: fixed; top: 50px; left: 50%; transform: translateX(-50%);
   z-index: 100; display: none; align-items: center; gap: 6px;
@@ -597,6 +606,11 @@ html, body {
   <div class="magnet-pill-bar"><div class="magnet-pill-bar-fill" id="magnetPillBarFill"></div></div>
 </div>
 
+<div id="slowmoPill" class="magnet-pill slowmo-pill" style="display:none">
+  <span class="magnet-pill-icon">&#x23F1;</span>
+  <span class="magnet-pill-text"><b>SLOW</b> <span id="slowmoPillText">6s</span></span>
+  <div class="magnet-pill-bar"><div class="magnet-pill-bar-fill slowmo-pill-bar-fill" id="slowmoPillBarFill"></div></div>
+</div>
 <div id="frenzyPill" class="magnet-pill frenzy-pill" style="display:none">
   <span class="magnet-pill-icon">&#x2728;</span>
   <span class="magnet-pill-text"><b>2X</b> <span id="frenzyPillText">8s</span></span>
@@ -865,7 +879,7 @@ const G = {
   shieldsUsedTotal: 0,
   nearMissesThisGame: 0,
   // Powerups
-  powerups: { magnet: { active: false, expiresAt: 0 }, frenzy: { active: false, expiresAt: 0 } },
+  powerups: { magnet: { active: false, expiresAt: 0 }, frenzy: { active: false, expiresAt: 0 }, slowmo: { active: false, expiresAt: 0 } },
   _frenzyPrevMult: 1,  // scoreMultiplier to restore when FRENZY expires
 };
 
@@ -1329,6 +1343,24 @@ const AudioSystem = {
     this._noiseBurst(120, 1400, 0.08);
   },
 
+  fxLaserCharge() {
+    // Rising whine over the telegraph window
+    this._sweep(160, 1240, 900, 'sawtooth', 0.07);
+    this._sweep(320, 2480, 900, 'sine', 0.05);
+  },
+  fxLaserFire() {
+    this._noiseBurst(200, 2400, 0.20);
+    this._sweep(2200, 300, 260, 'square', 0.12);
+  },
+  fxSlowmoPickup() {
+    // Dreamy pitch-down: the world winding down
+    this._sweep(880, 220, 380, 'sine', 0.18, { reverb: true });
+    this._sweep(1320, 330, 380, 'triangle', 0.08);
+  },
+  fxSlowmoExpire() {
+    // Wind back up to full speed
+    this._sweep(220, 880, 300, 'sine', 0.14);
+  },
   fxMagnetPickup() {
     this._sweep(220, 880, 250, 'sine', 0.20, { reverb: true });
     this._noiseBurst(80, 1600, 0.10);
@@ -1584,6 +1616,18 @@ const FX = {
     this.jeetWarnings.push({ y, life: 18, maxLife: 18, homing: true });
   },
 
+  laserSpawn(x, y) {
+    AudioSystem.fxLaserCharge();
+    // Longest warning of all — amber, matching the charge telegraph
+    this.jeetWarnings.push({ y, life: 24, maxLife: 24, laser: true });
+  },
+
+  laserFire(x, y) {
+    AudioSystem.fxLaserFire();
+    this._flash(0.25, '#ff8833');
+    this._shake(4, 10);
+  },
+
   magnetPickup(x, y) {
     AudioSystem.fxMagnetPickup();
     this.shockwave = { x, y, t: 0, max: 250, color: '#c04dff' };
@@ -1631,6 +1675,27 @@ const FX = {
     const prev = G._frenzyPrevMult;
     // Mirror tests/lib/frenzy-timer.js VALID_MULTS — keep the allowed set in lockstep
     G.scoreMultiplier = [1, 2].includes(prev) ? prev : 1;
+  },
+
+  slowmoPickup(x, y) {
+    AudioSystem.fxSlowmoPickup();
+    this.shockwave = { x, y, t: 0, max: 220, color: '#4db8ff' };
+    this._flash(0.18, '#4db8ff');
+    this._spawnParticles({
+      x, y, count: 12, speed: 5, life: 34,
+      color: '#4db8ff', size: 3, glow: true,
+    });
+  },
+
+  // Mirror tests/lib/slowmo-timer.js slowmoActivate — refresh-on-pickup, no stacking.
+  slowmoActivate() {
+    G.powerups.slowmo.active = true;
+    G.powerups.slowmo.expiresAt = G.frameCount + SLOWMO_DURATION_FRAMES;
+  },
+
+  slowmoExpire() {
+    AudioSystem.fxSlowmoExpire();
+    G.powerups.slowmo.active = false;
   },
 
   _goSeqTimers: [],
@@ -1928,6 +1993,8 @@ function startGame() {
   G.powerups.magnet.expiresAt = 0;
   G.powerups.frenzy.active = false;
   G.powerups.frenzy.expiresAt = 0;
+  G.powerups.slowmo.active = false;
+  G.powerups.slowmo.expiresAt = 0;
   G._frenzyPrevMult = 1;
   // Ghost challenge: reset the per-run pass-moment and show the target pill
   if (G.ghost) G.ghost.passed = false;
@@ -2132,10 +2199,12 @@ function addPipe() {
     hasShield: false,
     hasMagnet: false,
     hasFrenzy: false,
+    hasSlowmo: false,
     coinCollected: false,
     shieldCollected: false,
     magnetCollected: false,
     frenzyCollected: false,
+    slowmoCollected: false,
   });
 
   const pipe = G.pipes[G.pipes.length - 1];
@@ -2144,8 +2213,10 @@ function addPipe() {
     pipe.hasMagnet = true;  // ~3% magnet from level 2+ (band 0–0.03); mutex
   } else if (G.level >= 3 && roll < 0.055) {
     pipe.hasFrenzy = true;  // ~2.5% 2x-score FRENZY from level 3+ (band 0.03–0.055)
+  } else if (G.level >= 5 && roll < 0.075) {
+    pipe.hasSlowmo = true;  // ~2% SLOW-MO from level 5+ (band 0.055–0.075, Season 5)
   } else if (roll < 0.3) {
-    pipe.hasCoin = true;  // ~24.5% coin (band 0.055–0.3)
+    pipe.hasCoin = true;  // ~22.5% coin (band 0.075–0.3; 24.5% below level 5)
   } else if (roll < 0.3 + 0.7 * 0.08 && !G.hasShield && !G.shieldSpawnedThisGame) {
     pipe.hasShield = true;  // ~5.6% effective chance shield
     G.shieldSpawnedThisGame = true;
@@ -2159,6 +2230,30 @@ function addPipe() {
     G._jeetDrought = 0;
     const playH = G.height - G.groundHeight;
     const speed = G.gameSpeed;
+
+    // LASER JEET (Season 5): from level 25, 25% of spawns lock to Bert's
+    // current row, telegraph a charge, then fire a horizontal beam. No wave
+    // motion — the telegraph + locked row IS the fairness contract. Mirror:
+    // tests/lib/laser-jeet.js (keep timings in sync).
+    if (G.level >= 25 && Math.random() < 0.25) {
+      const ly = Math.max(60, Math.min(playH - 60, G.bert.y));
+      G.enemies.push({
+        type: 'laser',
+        homing: false,
+        phase: 'charge',
+        phaseAge: 0,
+        x: G.width + 20,
+        y: ly,
+        baseY: ly,
+        vx: -speed * 0.35,  // slow drift left; the beam is the threat
+        age: 0,
+        size: 16,
+        scale: 1.5,
+        amplitude: 0, freq: 0, freq2: 0, amp2: 0, vyDrift: 0,
+      });
+      FX.laserSpawn(G.width + 20, ly);
+      return;
+    }
     const types = ['bat', 'ghost', 'spark'];
     let type = types[Math.floor(Math.random() * types.length)];
     const baseSpeed = speed * (0.6 + Math.random() * 0.8);
@@ -2646,6 +2741,23 @@ function resetGameLoopClock() {
   _loopLastTs = null;
 }
 
+// SLOW-MO powerup time scale (Season 5): while active during play, the WORLD
+// runs at 0.6x by scaling the wall time fed to the accumulator below — G.gameSpeed
+// and the anti-tamper expectedSpeed() gate are NEVER touched, and score cadence
+// slows, so server validation is unaffected. Only 'playing' dilates; pause/menu
+// run the clock at 1x. Mirror: tests/lib/slowmo-timer.js (SLOWMO_TIME_SCALE).
+const SLOWMO_TIME_SCALE = 0.6;
+const SLOWMO_DURATION_FRAMES = 216; // world frames ≈ 6s of wall time at 0.6x
+
+// LASER JEET timings (Season 5) — mirror: tests/lib/laser-jeet.js.
+const LASER_CHARGE_FRAMES = 75; // 1.25s telegraphed charge
+const LASER_FIRE_FRAMES = 30;   // 0.5s active beam
+const LASER_BEAM_HALF = 7;      // beam half-height in px
+function slowmoTimeScale() {
+  return (G.powerups && G.powerups.slowmo && G.powerups.slowmo.active && G.state === 'playing')
+    ? SLOWMO_TIME_SCALE : 1;
+}
+
 function gameLoop(ts) {
   let steps;
   if (_loopLastTs == null) {
@@ -2653,7 +2765,7 @@ function gameLoop(ts) {
     steps = 1;
     _loopAcc = 0;
   } else {
-    let acc = _loopAcc + (ts - _loopLastTs);
+    let acc = _loopAcc + (ts - _loopLastTs) * slowmoTimeScale();
     if (acc < 0) acc = 0; // clock hiccup / went backwards
     steps = 0;
     while (acc >= LOOP_STEP_MS - LOOP_STEP_EPS && steps < LOOP_MAX_STEPS) {
@@ -2707,6 +2819,24 @@ function update() {
     }
   } else if (fpill && fpill.style.display !== 'none') {
     fpill.style.display = 'none';
+  }
+
+  // Slow-mo powerup expiry + HUD pill update (expiry runs on world frames,
+  // which are dilated — 216 world frames ≈ 6 wall seconds at 0.6x)
+  const spill = document.getElementById('slowmoPill');
+  if (G.powerups.slowmo.active) {
+    if (spill && spill.style.display === 'none') spill.style.display = 'flex';
+    const sremaining = Math.max(0, G.powerups.slowmo.expiresAt - G.frameCount);
+    const stxt = document.getElementById('slowmoPillText');
+    if (stxt) stxt.textContent = Math.ceil(sremaining / 60 / SLOWMO_TIME_SCALE) + 's';
+    const sfill = document.getElementById('slowmoPillBarFill');
+    if (sfill) sfill.style.width = (100 * sremaining / SLOWMO_DURATION_FRAMES) + '%';
+    if (G.frameCount >= G.powerups.slowmo.expiresAt) {
+      FX.slowmoExpire();
+      if (spill) spill.style.display = 'none';
+    }
+  } else if (spill && spill.style.display !== 'none') {
+    spill.style.display = 'none';
   }
 
   // Magnet auto-collect: force-collect on-screen coins, trail particles to Bert
@@ -3034,6 +3164,23 @@ function update() {
       }
     }
 
+    // Slow-mo pickup (Season 5)
+    if (p.hasSlowmo && !p.slowmoCollected) {
+      const scx = p.x + G.pipeWidth / 2;
+      const scy = p.gapY + p.moveOffset + p.gapH / 2;
+      const dist = Math.hypot(G.bert.x - scx, G.bert.y - scy);
+      if (dist < 25) {
+        p.slowmoCollected = true;
+        FX.slowmoPickup(scx, scy);
+        FX.slowmoActivate();
+        G.particles.push({
+          x: scx, y: scy, vx: 0, vy: -1.5,
+          life: 30, maxLife: 30, text: 'SLOW-MO!', color: '#4db8ff', size: 9,
+        });
+        try { navigator.vibrate && navigator.vibrate([15, 25, 15]); } catch(e) {}
+      }
+    }
+
     // Remove off-screen
     if (p.x < -G.pipeWidth - 10) {
       G.pipes.splice(i, 1);
@@ -3048,7 +3195,20 @@ function update() {
     e.age++;
     // Primary wave + secondary wobble for unpredictable paths
     const playH = G.height - G.groundHeight;
-    if (e.homing) {
+    if (e.type === 'laser') {
+      // LASER JEET: locked row, charge -> fire -> done state machine.
+      // Mirror: tests/lib/laser-jeet.js (LASER_* constants must match).
+      e.phaseAge++;
+      if (e.phase === 'charge' && e.phaseAge >= LASER_CHARGE_FRAMES) {
+        e.phase = 'fire';
+        e.phaseAge = 0;
+        FX.laserFire(e.x, e.y);
+      } else if (e.phase === 'fire' && e.phaseAge >= LASER_FIRE_FRAMES) {
+        e.phase = 'done';
+        e.phaseAge = 0;
+      }
+      // y stays locked (no wave, no drift)
+    } else if (e.homing) {
       // HUNTER: lazily ease baseY toward Bert's altitude by a clamped step, so it
       // tracks but stays dodgeable with a late altitude change (mirror of
       // tests/lib/homing-enemy.js — keep TRACK_GAIN/MAX_TRACK in sync).
@@ -3078,10 +3238,15 @@ function update() {
       continue;
     }
 
-    // Collision with Bert (only if not invincible)
+    // Collision with Bert (only if not invincible) — body circle, plus the
+    // active beam band for a firing laser (mirror: tests/lib/laser-jeet.js
+    // beamHits — row + left-of-muzzle span only).
     if (G.invincibleFrames <= 0) {
+      const hitR = G.bertSize * 0.35;
       const dist = Math.hypot(G.bert.x - e.x, G.bert.y - e.y);
-      if (dist < G.bertSize * 0.35 + e.size) {
+      const beamHit = e.type === 'laser' && e.phase === 'fire'
+        && G.bert.x <= e.x && Math.abs(G.bert.y - e.y) < LASER_BEAM_HALF + hitR;
+      if (dist < hitR + e.size || beamHit) {
         // Shield absorbs enemy hit too
         if (G.hasShield) {
           G.hasShield = false;
@@ -3387,6 +3552,44 @@ function render() {
         }
         ctx.restore();
       }
+      // Draw slow-mo token in pipe gap (Season 5)
+      if (p.hasSlowmo && !p.slowmoCollected) {
+        const sx = p.x + G.pipeWidth / 2;
+        const sy = p.gapY + p.moveOffset + p.gapH / 2;
+        const bob = sy + Math.sin(G.frameCount * 0.07) * 2;
+        // Glow halo (additive)
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.35 + Math.sin(G.frameCount * 0.09) * 0.18;
+        ctx.fillStyle = '#4db8ff';
+        ctx.beginPath();
+        ctx.arc(sx, bob, 17, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        // Blue clock face (PixelLab sprite when loaded)
+        ctx.save();
+        if (plReady('slowmo')) {
+          const sd = 26;
+          ctx.drawImage(PL_SPR.slowmo, sx - sd / 2, bob - sd / 2, sd, sd);
+        } else {
+          ctx.fillStyle = '#04121f';
+          ctx.beginPath();
+          ctx.arc(sx, bob, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#4db8ff';
+          ctx.stroke();
+          // Clock hands — minute hand sweeps slowly
+          ctx.beginPath();
+          ctx.moveTo(sx, bob);
+          ctx.lineTo(sx, bob - 7);
+          ctx.moveTo(sx, bob);
+          const ha = G.frameCount * 0.02;
+          ctx.lineTo(sx + Math.cos(ha) * 5, bob + Math.sin(ha) * 5);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
     }
     
     // JEET spawn warnings (right edge red triangles, fading)
@@ -3397,7 +3600,7 @@ function render() {
         if (w.life <= 0) { FX.jeetWarnings.splice(i, 1); continue; }
         ctx.save();
         ctx.globalAlpha = (w.life / w.maxLife) * 0.85;
-        ctx.fillStyle = w.homing ? '#ff4dd2' : '#ff3344';
+        ctx.fillStyle = w.laser ? '#ffaa33' : (w.homing ? '#ff4dd2' : '#ff3344');
         ctx.beginPath();
         ctx.moveTo(G.width - 20, w.y);
         ctx.lineTo(G.width - 4, w.y - 8);
@@ -3410,6 +3613,60 @@ function render() {
 
     // Enemies
     for (const e of G.enemies) {
+      if (e.type === 'laser') {
+        // LASER JEET: charge telegraph (dashed warning line), then beam.
+        ctx.save();
+        ctx.translate(e.x, e.y);
+        if (e.phase === 'charge') {
+          const chargeT = e.phaseAge / LASER_CHARGE_FRAMES;
+          ctx.globalAlpha = 0.25 + chargeT * 0.45 + Math.sin(e.age * 0.35) * 0.1;
+          ctx.strokeStyle = '#ffaa33';
+          ctx.lineWidth = 1.5 + chargeT * 1.5;
+          ctx.setLineDash([8, 8]);
+          ctx.lineDashOffset = -e.age * 1.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(-e.x, 0);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (e.phase === 'fire') {
+          // Beam: additive glow band + hot core
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = 0.55;
+          ctx.fillStyle = '#ff6622';
+          ctx.fillRect(-e.x, -LASER_BEAM_HALF - 4, e.x, (LASER_BEAM_HALF + 4) * 2);
+          ctx.restore();
+          ctx.globalAlpha = 0.95;
+          ctx.fillStyle = '#fff2cc';
+          ctx.fillRect(-e.x, -3, e.x, 6);
+        }
+        // Emitter body (PixelLab sprite when loaded; procedural diamond fallback)
+        ctx.globalAlpha = 0.9;
+        if (plReady('laser')) {
+          const ld = e.size * 2.6;
+          ctx.drawImage(PL_SPR.laser, -ld / 2, -ld / 2, ld, ld);
+        } else {
+          const s = e.size;
+          const pulse = e.phase === 'charge' ? 1 + (e.phaseAge / LASER_CHARGE_FRAMES) * 0.25 : 1;
+          ctx.fillStyle = '#442200';
+          ctx.beginPath();
+          ctx.moveTo(-s * pulse, 0); ctx.lineTo(0, -s * 0.7 * pulse);
+          ctx.lineTo(s * pulse, 0); ctx.lineTo(0, s * 0.7 * pulse);
+          ctx.closePath();
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#ffaa33';
+          ctx.stroke();
+          // Charging core
+          ctx.fillStyle = e.phase === 'fire' ? '#fff2cc' : '#ff8833';
+          ctx.beginPath();
+          ctx.arc(0, 0, 3 + (e.phase === 'charge' ? (e.phaseAge / LASER_CHARGE_FRAMES) * 4 : 4), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+        continue;
+      }
       ctx.save();
       ctx.translate(e.x, e.y);
       ctx.globalAlpha = 0.7 + Math.sin(e.age * 0.1) * 0.15;

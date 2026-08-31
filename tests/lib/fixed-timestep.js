@@ -17,13 +17,17 @@ const STEP_EPS = 1.0;
 
 // state: { acc: number, lastTs: number|null }
 // ts:    the rAF timestamp for this frame
-// opts:  optional { stepMs, maxSteps } overrides (for tests)
+// opts:  optional { stepMs, maxSteps, timeScale } overrides. timeScale scales
+//        the elapsed wall time BEFORE accumulation (Season 5 SLOW-MO powerup
+//        feeds 0.6 here — see tests/lib/slowmo-timer.js); default 1 is
+//        byte-identical to the pre-slow-mo behavior.
 // returns: { steps, acc, lastTs } — steps = update() calls to run this frame,
 //          acc/lastTs = the state to carry into the next frame.
 function stepAccumulator(state, ts, opts) {
   const STEP = (opts && opts.stepMs) || STEP_MS;
   const MAX = (opts && opts.maxSteps) || MAX_STEPS;
   const EPS = (opts && opts.stepEps != null) ? opts.stepEps : STEP_EPS;
+  const SCALE = (opts && opts.timeScale != null) ? opts.timeScale : 1;
 
   // First frame, or a resume/visibility reset (lastTs cleared): run exactly one
   // step and consume no time, so a stale/huge lastTs can't fire a catch-up burst.
@@ -31,7 +35,7 @@ function stepAccumulator(state, ts, opts) {
     return { steps: 1, acc: 0, lastTs: ts };
   }
 
-  let acc = state.acc + (ts - state.lastTs);
+  let acc = state.acc + (ts - state.lastTs) * SCALE;
   if (acc < 0) acc = 0; // guard: monotonic-clock hiccups / clock going backwards
 
   let steps = 0;
