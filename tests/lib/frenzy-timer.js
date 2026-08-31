@@ -1,7 +1,9 @@
 // Frenzy (2x-score window) timer logic — mirror of code in flappy_bert.html.
 // Tests reference this; the HTML implementation must match.
 const FRENZY_DURATION_FRAMES = 60 * 8; // 8 seconds at 60fps
-const VALID_MULTS = [1, 1.5, 2];
+// Season 5 (2026-08-31): shop multipliers apply to COINS, so scoreMultiplier
+// is only ever 1 (baseline) or 2 (frenzy). 1.5 was the old shop value.
+const VALID_MULTS = [1, 2];
 
 function createFrenzyState() {
   return { powerups: { frenzy: { active: false, expiresAt: 0 } }, scoreMultiplier: 1, _frenzyPrevMult: 1 };
@@ -17,7 +19,7 @@ function frenzyActivate(G, frameCount) {
 }
 
 // Returns true if frenzy just expired this tick (restoring the prev multiplier,
-// clamped to the server-valid set {1, 1.5, 2}).
+// clamped to the server-valid set {1, 2}).
 function frenzyTick(G, frameCount) {
   if (G.powerups.frenzy.active && frameCount >= G.powerups.frenzy.expiresAt) {
     G.powerups.frenzy.active = false;
@@ -27,4 +29,4 @@ function frenzyTick(G, frameCount) {
   return false;
 }
 
-module.exports = { createFrenzyState, frenzyActivate, frenzyTick, FRENZY_DURATION_FRAMES };
+module.exports = { createFrenzyState, frenzyActivate, frenzyTick, FRENZY_DURATION_FRAMES, VALID_MULTS };

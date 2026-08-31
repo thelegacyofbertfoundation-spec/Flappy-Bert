@@ -41,9 +41,10 @@ test('clamps absurd coins instead of rejecting the score (coins are cosmetic)', 
   assert.ok(v.coins < 2000000000 && v.coins > 0, 'clamped to the generous ceiling');
 });
 
-test('legit coins (incl. quadratic combo earnings) pass through unclamped', () => {
-  // a clean ~score-100 run can earn ~1300 coins (combo bonus is quadratic) —
-  // must NOT be rejected and must keep its real coins.
+test('legit coins (incl. transitional pre-Season-5 quadratic earnings) pass through unclamped', () => {
+  // a cached pre-Season-5 client's ~score-100 run can earn ~1300 coins
+  // (old quadratic combo bonus) — must NOT be rejected and must keep its
+  // real coins (linear ceiling 100*20+1000=3000 clears it).
   const v = scoreVerdict(ok({ score: 100, coins: 1300, elapsedMs: 60000 }));
   assert.equal(v.valid, true);
   assert.equal(v.coins, 1300);
@@ -70,20 +71,22 @@ test('too_fast is a HARD reject (n>5 under 2s)', () => {
   assert.equal(scoreVerdict(ok({ elapsedMs: 1000, score: 2 })).valid, true);
 });
 
-test('score_exceeds_time uses the base 5/s rate and ignores body multiplier inflation', () => {
-  // 10s elapsed -> max ceil(10*5)=50 (5/s covers legit 2x on 120/144Hz displays)
-  assert.equal(scoreVerdict(ok({ elapsedMs: 10000, score: 50 })).valid, true);
-  assert.equal(scoreVerdict(ok({ elapsedMs: 10000, score: 51 })).reason, 'score_exceeds_time');
+test('score_exceeds_time uses the base 3/s rate and ignores body multiplier inflation', () => {
+  // Season 5 (2026-08-31): 5/s -> 3/s. Fixed-timestep client shipped 2026-07-09
+  // (no more legit 2x on high-refresh displays); worst-case legit cadence is
+  // ~2/s (min pipe interval 60 frames + frenzy 2x). 10s elapsed -> max ceil(10*3)=30.
+  assert.equal(scoreVerdict(ok({ elapsedMs: 10000, score: 30 })).valid, true);
+  assert.equal(scoreVerdict(ok({ elapsedMs: 10000, score: 31 })).reason, 'score_exceeds_time');
 });
 
-test('reaching the 500 cap requires a real ~100s wait (no instant forge)', () => {
-  // an aged session is still required; the old 67s multiplier shortcut is rejected
-  assert.equal(scoreVerdict(ok({ elapsedMs: 67000, score: 500 })).reason, 'score_exceeds_time');
-  // 100s: ceil(100*5)=500 -> exactly admissible
-  assert.equal(scoreVerdict(ok({ elapsedMs: 100000, score: 500 })).valid, true);
+test('reaching the 500 cap requires a real ~167s wait (no instant forge)', () => {
+  // an aged session is still required; the old 100s admissibility is rejected
+  assert.equal(scoreVerdict(ok({ elapsedMs: 100000, score: 500 })).reason, 'score_exceeds_time');
+  // 167s: ceil(167*3)=501 -> admissible
+  assert.equal(scoreVerdict(ok({ elapsedMs: 167000, score: 500 })).valid, true);
 });
 
 test('LIMITS exposes the hardened constants', () => {
   assert.equal(LIMITS.MAX_ABSOLUTE_SCORE, 500);
-  assert.equal(LIMITS.MAX_SCORE_PER_SECOND, 5);
+  assert.equal(LIMITS.MAX_SCORE_PER_SECOND, 3);
 });
