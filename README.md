@@ -1,198 +1,86 @@
-# 🐱 Flappy Bert — Telegram Mini App
+# 🐶 Flappy Bert — Telegram Mini App
 
-A complete "Flap to Earn" game for Telegram with weekly leaderboards, a coin shop,
-power-ups, and server-generated leaderboard card images.
+A "Flap to Earn" game for Telegram: tap-to-flap through pipes, collect coins,
+dodge JEETS, climb the weekly leaderboard, and race in seasonal prize
+tournaments. Live at [flappy-bert.onrender.com](https://flappy-bert.onrender.com)
+— **currently running SEASON 5: The Autumn Arc** (Sep 1 – Dec 1 UTC, $250 prize
+ladder).
+
+> **Working on this repo?** `CLAUDE.md` is the operational contract — game
+> mechanics, anti-cheat model, tournament system, test-mirror conventions, the
+> per-season fix policy, and the Season 5 art pipeline. `CHANGELOG.md` has the
+> release history; `docs/IMPROVEMENTS.md` the open backlog.
 
 ## Architecture
 
 ```
 ┌──────────────────────────────┐
-│     Telegram Mini App        │  ← flappy_bert.html (hosted on HTTPS)
-│  Canvas game engine          │
-│  Shop, powers, skins         │
-│  Local + server leaderboard  │
+│     Telegram Mini App        │  ← flappy_bert.html (single file: game,
+│  Canvas engine @ fixed 60Hz  │     shop, tournaments UI, PixelLab art
+│  Shop · skins · powerups     │     embedded as base64)
+│  Anti-tamper (best effort)   │
 └──────────┬───────────────────┘
-           │ WebApp.sendData() + HTTP API
+           │ HTTPS API (verified Telegram initData)
            ▼
 ┌──────────────────────────────┐
-│     Node.js Bot Server       │  ← bot.js
+│     Node.js Bot Server       │  ← bot.js (+ lib/ shared validation)
 │  Telegram Bot API (polling)  │
 │  Express REST API            │
-│  SQLite database             │
-│  node-canvas image renderer  │
+│  SQLite (WAL, /data disk)    │
+│  node-canvas card renderer   │  ← leaderboard-card.js
 └──────────────────────────────┘
 ```
 
-## Features
+## Game highlights (Season 5)
 
-### Game (`flappy_bert.html`)
-- Canvas-based flappy gameplay with your Bert pixel character
-- Tail animation flaps when you tap
-- Progressive difficulty: speed increases, gap narrows, moving pipes from level 8+
-- Coin earning: 1 coin per pipe + bonus gold coins in gaps + level bonuses
-- 8 skins with unique visual effects (fire particles, matrix rain, cosmic stars, etc.)
-- 5 power-ups: Shield, Slow-Mo, Mini Bert, 2X Coins, Coin Magnet
-- Parallax city skyline with starfield background
-- Local weekly leaderboard with countdown timer
-- Telegram WebApp SDK integration
+- Fixed 60Hz timestep (fair across refresh rates), progressive difficulty to
+  level 30, moving pipes from level 8
+- Enemies: JEETS (lvl 2+), homing HUNTER (lvl 4+), row-locking **LASER JEET**
+  (lvl 25+, telegraphed beam)
+- Powerups: Shield, Coin Magnet, 2x-score FRENZY, world-slowing **SLOW-MO**
+- PixelLab world art: parallax city in three day-cycle bands (day/dusk/night)
+  that crossfade as a run travels the cycle; every sprite renders behind a
+  procedural fallback
+- Shop: coin multipliers (coins only — both boards are pure-skill) + two skin
+  tiers: 8 tint skins and 6 premium **animated sprite skins**
+- Daily challenges, login streaks, badges, Beat-My-Ghost challenge links
+- Seasonal tournaments (data-driven via `tournaments.json`) with prize
+  ladders, tiebreak-by-earliest, and a season ruleset gate
 
-### Bot Server (`bot.js`)
-- `/start` — Welcome message + Play button
-- `/play` — Launch the Mini App inline
-- `/leaderboard` — Generates and sends a beautiful PNG leaderboard card
-- `/mystats` — Personal stats card with weekly rank, best score, games played
-- `/help` — Command reference
-- Inline "Play Again" and "Leaderboard" buttons after game over
-- Automatic weekly reset at 00:00 UTC every Monday
+## Server / anti-cheat (summary — full model in CLAUDE.md)
 
-### REST API
-- `POST /api/score` — Submit scores from the Mini App
-- `GET /api/leaderboard` — JSON leaderboard data
-- `GET /api/leaderboard/image` — PNG leaderboard card
-- `GET /api/player/:id` — Player stats JSON
-- `GET /api/player/:id/card` — Player stats PNG card
-- `GET /health` — Health check
+- Telegram initData is mandatory on all score writes; identity is
+  server-derived, never trusted from the body
+- Single-use-per-board game sessions, hard score cap 500, 3/sec rate ceiling,
+  server-clamped cosmetic coins
+- The client is assumed attacker-controlled: client anti-tamper is best
+  effort, the server is the only trust boundary
 
-## Setup
-
-### 1. Create a Telegram Bot
-
-1. Message [@BotFather](https://t.me/BotFather) on Telegram
-2. Send `/newbot` and follow the prompts
-3. Copy the bot token
-4. Send `/setmenubutton` → select your bot → send your webapp URL
-
-### 2. Install Dependencies
+## Develop
 
 ```bash
-cd flappy-bert-bot
-npm install
+npm install        # needs node-canvas system libs (cairo, pango, ...)
+npm test           # 176 tests — mirrors in tests/lib/ must stay in sync
+                   #   with flappy_bert.html (source-sync greps enforce it)
+node tools/browser-smoke.cjs      # real-chromium boot smoke
+node tools/season5-art-shots.cjs  # per-band art judge lane (HTTP-served)
 ```
 
-> **Note:** `canvas` (node-canvas) requires system libs.
-> On Ubuntu/Debian: `sudo apt install build-essential libcairo2-dev libjpeg-dev libpango1.0-dev libgif-dev librsvg2-dev`
-> On macOS: `brew install pkg-config cairo pango libpng jpeg giflib librsvg`
+Art regeneration: `tools/pl-gen.mjs` (sprites), `tools/gen-skins.mjs`
+(premium skins), `tools/inject-season5-art.mjs` (re-embeds the Season 5
+art block). See CLAUDE.md §"Season 5 world-art pass".
 
-### 3. Configure Environment
+## Deploy
 
-```bash
-cp .env.example .env
-# Edit .env with your values:
-#   BOT_TOKEN=your_token_from_botfather
-#   WEBAPP_URL=https://your-domain.com/flappy_bert.html
-#   PORT=3000
-#   API_SECRET=optional_shared_secret
-```
+Push to `main` → Render auto-deploys from the Dockerfile (persistent disk at
+`/data` for SQLite). ENV: `BOT_TOKEN`, `WEBAPP_URL`, `PORT`, `API_SECRET`
+(admin routes are fail-closed without it), `ADMIN_IDS`.
 
-### 4. Host the Game HTML
+New tournament = append to `tournaments.json` (optionally with `prizes`,
+`scoreResetAt`, `minRulesVersion`) and let the restart seed it — no code
+changes.
 
-The Mini App (`flappy_bert.html`) must be served over HTTPS.
-Options:
-- **Vercel / Netlify / Cloudflare Pages** — Drop the HTML file in a static site
-- **Your own server** — Serve it with nginx, caddy, or the Express server itself
-- **GitHub Pages** — Push to a repo and enable Pages
+## Bot commands
 
-After hosting, update `WEBAPP_URL` in `.env` and `API_BASE` in the HTML file.
-
-### 5. Connect the Game to the API
-
-In `flappy_bert.html`, find this line near the bottom:
-```js
-const API_BASE = ''; // Set to your server URL
-```
-Change it to your server's public URL:
-```js
-const API_BASE = 'https://your-server.com';
-```
-
-### 6. Register the Mini App
-
-Tell BotFather about your webapp:
-1. Message @BotFather
-2. `/mybots` → select your bot → Bot Settings → Menu Button
-3. Set the URL to your hosted `flappy_bert.html`
-
-### 7. Run the Bot
-
-```bash
-# Development (auto-restart on changes)
-npm run dev
-
-# Production
-npm start
-
-# Or with PM2
-pm2 start bot.js --name flappy-bert
-```
-
-## Deployment Options
-
-### Railway / Render / Fly.io
-```bash
-# These platforms auto-detect Node.js
-# Set environment variables in their dashboard
-# The bot uses polling, so no webhook setup needed
-```
-
-### VPS (with PM2)
-```bash
-npm install -g pm2
-pm2 start bot.js --name flappy-bert
-pm2 save
-pm2 startup
-```
-
-### Docker
-```dockerfile
-FROM node:20
-RUN apt-get update && apt-get install -y \
-    build-essential libcairo2-dev libjpeg-dev \
-    libpango1.0-dev libgif-dev librsvg2-dev
-WORKDIR /app
-COPY package*.json ./
-RUN npm install
-COPY . .
-EXPOSE 3000
-CMD ["node", "bot.js"]
-```
-
-## Weekly Reset
-
-The leaderboard automatically resets every Monday at 00:00 UTC.
-- All scores from the previous week are kept in the database for history
-- The leaderboard query filters by the current week's start date
-- The countdown timer is shown on both the game UI and the card image
-
-## File Structure
-
-```
-flappy-bert-bot/
-├── bot.js              # Main bot + Express server
-├── db.js               # SQLite database module
-├── leaderboard-card.js # Canvas PNG renderer
-├── package.json
-├── .env.example
-├── .env                # Your config (git-ignored)
-└── flappy_bert.db      # Auto-created SQLite database
-
-flappy_bert.html        # The game (host separately over HTTPS)
-```
-
-## Customisation
-
-### Adding Skins
-Edit the `SKINS` array in `flappy_bert.html` and add matching entries in
-`SKIN_COLOURS` in `leaderboard-card.js`.
-
-### Difficulty Tuning
-In `flappy_bert.html`, adjust these in the `updateDifficulty()` function:
-- `G.baseSpeed` — Starting pipe scroll speed
-- `G.basePipeGap` — Starting gap between pipes
-- Speed increment per level
-- Gap reduction per level
-- Moving pipe threshold level
-
-### Leaderboard Card Style
-Edit `leaderboard-card.js` — all colours, fonts, and layout constants are
-defined at the top of the file. The card uses `node-canvas` which supports
-any system fonts plus custom font registration.
+`/start` `/play` `/leaderboard` `/mystats` `/tournament` `/help` + admin:
+`/ban` `/unban` `/removescores` `/resettournament <id> CONFIRM`
