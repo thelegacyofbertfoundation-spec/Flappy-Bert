@@ -33,6 +33,13 @@ function beamActive(l) {
   return l.phase === 'fire';
 }
 
+// A spent laser is fully harmless: after 'done' neither the beam nor the
+// emitter body can hit (it drifts off as scenery). On narrow viewports the
+// slow drift can reach Bert's x within the lifecycle, so this matters.
+function bodyLethal(l) {
+  return l.phase !== 'done';
+}
+
 // Beam hit test: only while firing, only in the locked row, only left of the
 // muzzle (beam spans [0, muzzleX]).
 function beamHits(l, muzzleX, bertX, bertY, hitR) {
@@ -42,6 +49,6 @@ function beamHits(l, muzzleX, bertX, bertY, hitR) {
 }
 
 module.exports = {
-  createLaser, laserTick, beamActive, beamHits,
+  createLaser, laserTick, beamActive, beamHits, bodyLethal,
   LASER_CHARGE_FRAMES, LASER_FIRE_FRAMES, LASER_BEAM_HALF,
 };

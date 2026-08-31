@@ -2216,7 +2216,9 @@ function addPipe() {
   } else if (G.level >= 5 && roll < 0.075) {
     pipe.hasSlowmo = true;  // ~2% SLOW-MO from level 5+ (band 0.055–0.075, Season 5)
   } else if (roll < 0.3) {
-    pipe.hasCoin = true;  // ~22.5% coin (band 0.075–0.3; 24.5% below level 5)
+    // Coin takes whatever the earlier level-gated bands didn't: 30% at lvl 1,
+    // 27% at lvl 2, 24.5% at lvl 3–4, 22.5% at lvl 5+.
+    pipe.hasCoin = true;
   } else if (roll < 0.3 + 0.7 * 0.08 && !G.hasShield && !G.shieldSpawnedThisGame) {
     pipe.hasShield = true;  // ~5.6% effective chance shield
     G.shieldSpawnedThisGame = true;
@@ -2343,6 +2345,9 @@ function gameOver() {
   // Frenzy: just stop tracking; leave scoreMultiplier as-is so the submitted
   // multiplier stays honest (2 if active at death, else the restored prev).
   G.powerups.frenzy.active = false;
+  // Slow-mo: clear on death — the world already runs at 1x outside 'playing',
+  // so a lingering active flag would only leave a lying HUD pill.
+  G.powerups.slowmo.active = false;
 }
 
 function finalGameOver() {
@@ -3246,7 +3251,9 @@ function update() {
       const dist = Math.hypot(G.bert.x - e.x, G.bert.y - e.y);
       const beamHit = e.type === 'laser' && e.phase === 'fire'
         && G.bert.x <= e.x && Math.abs(G.bert.y - e.y) < LASER_BEAM_HALF + hitR;
-      if (dist < hitR + e.size || beamHit) {
+      // A spent laser ('done') is harmless — body included (mirror bodyLethal).
+      const bodyHit = dist < hitR + e.size && !(e.type === 'laser' && e.phase === 'done');
+      if (bodyHit || beamHit) {
         // Shield absorbs enemy hit too
         if (G.hasShield) {
           G.hasShield = false;

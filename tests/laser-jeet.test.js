@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
-  createLaser, laserTick, beamActive, beamHits,
+  createLaser, laserTick, beamActive, beamHits, bodyLethal,
   LASER_CHARGE_FRAMES, LASER_FIRE_FRAMES, LASER_BEAM_HALF,
 } = require('./lib/laser-jeet');
 
@@ -54,6 +54,17 @@ test('a full altitude change during the charge telegraph always dodges', () => {
   assert.ok(LASER_BEAM_HALF <= 10, 'beam too tall to dodge reliably');
 });
 
+test('a spent laser is fully harmless — body included (narrow-viewport drift case)', () => {
+  const l = createLaser(200);
+  assert.equal(bodyLethal(l), true); // charging emitter is a physical hazard
+  for (let f = 0; f < LASER_CHARGE_FRAMES; f++) laserTick(l);
+  assert.equal(bodyLethal(l), true); // firing emitter too
+  for (let f = 0; f < LASER_FIRE_FRAMES; f++) laserTick(l);
+  assert.equal(l.phase, 'done');
+  assert.equal(bodyLethal(l), false); // spent = scenery
+  assert.equal(beamHits(l, 300, 100, 200, 12), false);
+});
+
 // --- Source-sync: the shipped HTML must carry the laser at the pinned timings.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -63,4 +74,6 @@ test('flappy_bert.html: laser constants + spawn gate present', () => {
   assert.ok(html.includes('LASER_CHARGE_FRAMES = 75'), 'charge frames literal');
   assert.ok(html.includes('LASER_FIRE_FRAMES = 30'), 'fire frames literal');
   assert.ok(/G\.level >= 25 && Math\.random\(\) < 0\.25/.test(html), 'lvl-25+ 25% spawn gate');
+  assert.ok(/e\.type === 'laser' && e\.phase === 'done'/.test(html),
+    'body-collision gate for a spent laser (bodyLethal mirror) missing');
 });

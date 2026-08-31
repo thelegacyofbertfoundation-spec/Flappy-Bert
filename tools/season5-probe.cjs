@@ -29,8 +29,9 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
     window._probePin = setInterval(() => {
       if (G.state === 'playing') {
         G.bert.y = 150; G.bert.vy = 0;
-        // Drop any pipe about to intersect the pinned Bert (x ≈ 105).
-        G.pipes = G.pipes.filter((p) => p.x > 220 || p.x + G.pipeWidth < 40);
+        // Drop any pipe about to intersect the pinned Bert (x ≈ 105) — except
+        // a pipe the probe parked on purpose (slow-mo token carrier).
+        G.pipes = G.pipes.filter((p) => p._probeKeep || p.x > 220 || p.x + G.pipeWidth < 40);
       }
     }, 30);
     G.enemies.push({
@@ -54,12 +55,22 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
   await page.waitForTimeout(250);
   await page.screenshot({ path: 'docs/verification/season5/laser-fire.png' });
 
-  // Activate slow-mo and measure world-frame dilation over 1s of wall time.
+  // Trigger slow-mo through the REAL pickup wiring (move the token onto the
+  // pinned Bert so the collection distance check fires), then measure
+  // world-frame dilation over 1s of wall time.
   const dilation = await page.evaluate(async () => {
-    FX.slowmoActivate();
+    const p = G.pipes.find((q) => q.hasSlowmo && !q.slowmoCollected) || G.pipes[0];
+    p.hasSlowmo = true; p.slowmoCollected = false; p._probeKeep = true;
+    p.moving = false; p.moveSpeed = 0;
+    // Park the pipe so its WALLS clear the pinned Bert but its token doesn't:
+    // gap centered on Bert's y (he's inside the gap, not the wall).
+    p.x = G.bert.x - G.pipeWidth / 2;           // token center x = bert.x
+    p.gapY = G.bert.y - p.moveOffset - p.gapH / 2; // token center y = bert.y
+    await new Promise((r) => setTimeout(r, 200)); // let update() collect it
+    const collected = p.slowmoCollected === true;
     const f0 = G.frameCount;
     await new Promise((r) => setTimeout(r, 1000));
-    return { frames: G.frameCount - f0, active: G.powerups.slowmo.active };
+    return { collected, frames: G.frameCount - f0, active: G.powerups.slowmo.active };
   });
   await page.screenshot({ path: 'docs/verification/season5/slowmo-active.png' });
 
