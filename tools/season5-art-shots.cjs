@@ -17,7 +17,19 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
   });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 
-  await page.goto('file:///opt/Flappy-Bert/flappy_bert.html', { waitUntil: 'load' });
+  // Serve over real HTTP (Codex round 2026-08-31: a file:// load neither
+  // exercises HTTP delivery of the enlarged payload nor can it fail the way
+  // the deployed /game does).
+  const http = require('http');
+  const fs = require('fs');
+  const server = http.createServer((req, res) => {
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.end(fs.readFileSync('/opt/Flappy-Bert/flappy_bert.html'));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+
+  await page.goto(`http://127.0.0.1:${port}/game`, { waitUntil: 'load' });
   await page.waitForTimeout(1800);
 
   const artState = await page.evaluate(() => ({
@@ -46,5 +58,10 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
   console.log('ART STATE:', JSON.stringify(artState));
   console.log('RUNTIME ERRORS:', errors.length ? JSON.stringify(errors, null, 1) : 'NONE');
   await browser.close();
-  process.exit(errors.length || !artState.world ? 2 : 0);
+  server.close();
+  // EVERY readiness key must hold — a missing ground/cap/laser/slowmo asset
+  // is a failure, not a footnote (Codex round 2026-08-31).
+  const allReady = Object.values(artState).every(Boolean);
+  if (!allReady) console.log('READINESS FAILURE:', JSON.stringify(artState));
+  process.exit(errors.length || !allReady ? 2 : 0);
 })().catch((e) => { console.error('FATAL', e.message); process.exit(1); });
