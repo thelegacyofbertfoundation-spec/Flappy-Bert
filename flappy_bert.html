@@ -63,11 +63,15 @@ html, body {
 }
 
 .menu-title {
-  font-size: clamp(20px, 5vw, 36px);
+  /* Width-aware with a low floor: "FLAPPY BERT" is 11 Press-Start-2P glyphs
+     (~1em each + spacing), so 6.5vw keeps it ~72% of any viewport width —
+     it can never clip, even in a narrow embedded panel. */
+  font-size: clamp(16px, 6.5vw, 36px);
   color: var(--accent);
   text-shadow: 0 0 20px rgba(255,107,53,0.5), 0 4px 0 #aa3300;
   margin-bottom: 8px;
   letter-spacing: 2px;
+  white-space: nowrap;
   animation: titlePulse 2s ease-in-out infinite;
 }
 @keyframes titlePulse {
