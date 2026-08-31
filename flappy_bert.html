@@ -4304,6 +4304,7 @@ function drawBert(ctx) {
     const simg = sframes[Math.floor((G.frameCount || 0) / 5) % sframes.length];
     ctx.drawImage(simg, -halfS * 1.2, -halfS, sprW, sprH);
     ctx.restore();
+    drawGhostTrail(ctx); // shared epilogue — must run on EVERY path (Codex P2)
     return;
   }
 
@@ -4386,6 +4387,12 @@ function drawBert(ctx) {
 
   ctx.restore();
 
+  drawGhostTrail(ctx);
+}
+
+// Near-miss ghost-trail render + decay — shared by every drawBert exit path
+// (a premium-sprite early return once skipped it and leaked trail entries).
+function drawGhostTrail(ctx) {
   if (FX.ghostTrail && FX.ghostTrail.length) {
     for (let i = FX.ghostTrail.length - 1; i >= 0; i--) {
       const g = FX.ghostTrail[i];
