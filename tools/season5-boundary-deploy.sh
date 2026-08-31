@@ -6,6 +6,10 @@
 # 2. Pushes the reviewed Season 5 package (pinned SHA) to main -> Render deploy.
 # Cancel with: atrm <job id>   (atq lists jobs)
 set -u
+# Pin the env explicitly — `at` snapshots the submitting shell's env, but a
+# root at-job must not depend on that (gh auth needs HOME; git/gh need PATH).
+export HOME=/root
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 LOG=/opt/Flappy-Bert/tools/season5-boundary-deploy.log
 SHA_FILE=/opt/Flappy-Bert/tools/season5-deploy-sha
 SNAP=/opt/Flappy-Bert/docs/verification/season5/summer-session-final-standings.json

@@ -4665,10 +4665,13 @@ async function showTournament(scrollToPast) {
 }
 
 function renderTournamentSections() {
-  const live = ALL_TOURNAMENTS.filter(t => t.status === 'live');
+  // Same ≤5-min-stale-cache guard as submit: an expired tournament renders
+  // as past even while its cached status still says live.
+  const expired = (t) => t.end_time && Date.parse(t.end_time) <= Date.now();
+  const live = ALL_TOURNAMENTS.filter(t => t.status === 'live' && !expired(t));
   const upcoming = ALL_TOURNAMENTS.filter(t => t.status === 'scheduled')
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
-  const past = ALL_TOURNAMENTS.filter(t => t.status === 'ended')
+  const past = ALL_TOURNAMENTS.filter(t => t.status === 'ended' || (t.status === 'live' && expired(t)))
     .sort((a, b) => Date.parse(b.end_time) - Date.parse(a.end_time));
 
   renderLiveSection(live);
