@@ -78,6 +78,14 @@ test('flappy_bert.html: no live wallet credits during a run (single-count law)',
   assert.equal(bank.length, 1, 'exactly one game-over banking site');
 });
 
+test('flappy_bert.html: mid-run shield badge reward accrues to coinsEarned, not the wallet', () => {
+  // checkShieldBadge() fires DURING play (shield-hit paths) — a direct
+  // G.coins write there is silently swallowed by the Season 5 setter while
+  // the badge is still saved as earned = permanently lost reward.
+  assert.ok(!/G\.coins \+= badge\.reward/.test(html), 'in-run wallet write survives in checkShieldBadge');
+  assert.ok(/G\.coinsEarned \+= badge\.reward/.test(html), 'badge reward must accrue to coinsEarned');
+});
+
 test('flappy_bert.html: base accrual uses the coin accumulator with coinMultiplier', () => {
   assert.ok(/G\._coinAccum = \(G\._coinAccum \|\| 0\) \+ G\.coinMultiplier;/.test(html));
 });

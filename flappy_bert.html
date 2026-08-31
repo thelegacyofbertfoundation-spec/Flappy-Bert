@@ -931,7 +931,9 @@ function checkShieldBadge() {
   const badge = BADGES.find(b => b.id === 'shield_breaker');
   if (badge && !G.earnedBadges.includes('shield_breaker') && badge.check()) {
     G.earnedBadges.push('shield_breaker');
-    G.coins += badge.reward;
+    // Fires DURING play — accrue to coinsEarned (banked at game over); a
+    // direct wallet write here is swallowed by the Season 5 coins setter.
+    G.coinsEarned += badge.reward;
     saveData();
     showToast('\u{1F3C6} Shield Breaker unlocked! +' + badge.reward);
   }
