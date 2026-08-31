@@ -82,8 +82,12 @@ test('flappy_bert.html: mid-run shield badge reward accrues to coinsEarned, not 
   // checkShieldBadge() fires DURING play (shield-hit paths) — a direct
   // G.coins write there is silently swallowed by the Season 5 setter while
   // the badge is still saved as earned = permanently lost reward.
-  assert.ok(!/G\.coins \+= badge\.reward/.test(html), 'in-run wallet write survives in checkShieldBadge');
-  assert.ok(/G\.coinsEarned \+= badge\.reward/.test(html), 'badge reward must accrue to coinsEarned');
+  // (checkBadges() runs at game over, where its wallet write is legitimate.)
+  const start = html.indexOf('function checkShieldBadge');
+  assert.ok(start > 0, 'checkShieldBadge not found');
+  const body = html.slice(start, html.indexOf('function', start + 10));
+  assert.ok(!/G\.coins \+= badge\.reward/.test(body), 'in-run wallet write survives in checkShieldBadge');
+  assert.ok(/G\.coinsEarned \+= badge\.reward/.test(body), 'badge reward must accrue to coinsEarned');
 });
 
 test('flappy_bert.html: base accrual uses the coin accumulator with coinMultiplier', () => {
