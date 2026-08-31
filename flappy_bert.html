@@ -4264,20 +4264,29 @@ function getCountdownString(targetMs, fromMs) {
   return h + 'h ' + m + 'm ' + s + 's';
 }
 
-// Season label bumps to SEASON 4 when The Summer Session begins (Jun 1 2026
-// 00:00 UTC). Derived from the tournament's own start time when the data is
-// loaded (falls back to the constant), and re-checked every tick via
-// updateTournamentUI's 1s interval — so it flips on its own with no redeploy.
-const SEASON4_START_MS = Date.parse('2026-06-01T00:00:00Z');
+// Season label shows SEASON <n> for the highest boundary whose start has
+// passed (SEASON 3 before any). Each boundary derives its start from the
+// matching tournament's own start time when the data is loaded (falls back
+// to the constant), and is re-checked every tick via updateTournamentUI's
+// 1s interval — so it flips on its own with no redeploy. Counter never
+// reverts. Mirror: tests/lib/season-label.js.
+const SEASON_BOUNDARIES = [
+  { n: 4, id: 'summer-session-2026', fallbackMs: Date.parse('2026-06-01T00:00:00Z') },
+  { n: 5, id: 'autumn-arc-2026', fallbackMs: Date.parse('2026-09-01T00:00:00Z') },
+];
 function updateSeasonLabel() {
   const el = document.getElementById('menuSeason');
   if (!el) return;
-  let startMs = SEASON4_START_MS;
-  if (typeof ALL_TOURNAMENTS !== 'undefined' && Array.isArray(ALL_TOURNAMENTS)) {
-    const summer = ALL_TOURNAMENTS.find(t => t && t.id === 'summer-session-2026');
-    if (summer && !Number.isNaN(Date.parse(summer.startTime))) startMs = Date.parse(summer.startTime);
+  let season = 3;
+  for (const b of SEASON_BOUNDARIES) {
+    let startMs = b.fallbackMs;
+    if (typeof ALL_TOURNAMENTS !== 'undefined' && Array.isArray(ALL_TOURNAMENTS)) {
+      const t = ALL_TOURNAMENTS.find(t => t && t.id === b.id);
+      if (t && !Number.isNaN(Date.parse(t.startTime))) startMs = Date.parse(t.startTime);
+    }
+    if (Date.now() >= startMs) season = b.n;
   }
-  el.textContent = Date.now() >= startMs ? 'SEASON 4' : 'SEASON 3';
+  el.textContent = 'SEASON ' + season;
 }
 
 function updateTournamentUI() {

@@ -177,10 +177,35 @@ test('Summer Session is the live featured at 2026-06-01T00:00:01Z', () => {
   assert.equal(f.featured_state, 'live');
 });
 
-test('Summer Session is recently_ended a few days after Sept 1', () => {
+test('Autumn Arc is present in tournaments.json with the Season 5 window + prize ladder', () => {
+  const all = loadTournamentsFromFile(repoConfig);
+  const autumn = all.find(t => t.id === 'autumn-arc-2026');
+  assert.ok(autumn, 'autumn-arc-2026 present in tournaments.json');
+  assert.equal(autumn.name, 'The Autumn Arc');
+  assert.equal(autumn.startTime, '2026-09-01T00:00:00Z');
+  assert.equal(autumn.endTime, '2026-12-01T00:00:00Z');
+  assert.deepEqual(autumn.prizes, [100, 60, 40, 30, 20]);
+  assert.equal(autumn.scoreResetAt, undefined, 'fresh board — no reset boundary');
+});
+
+test('Summer Session stays live-featured right up to the Sept 1 boundary', () => {
+  const all = loadTournamentsFromFile(repoConfig);
+  const f = getFeaturedTournament(all, new Date('2026-08-31T23:59:59Z'));
+  assert.equal(f.id, 'summer-session-2026');
+  assert.equal(f.featured_state, 'live');
+});
+
+test('Autumn Arc is live-featured a few days after Sept 1 (live beats Summer recently_ended)', () => {
   const all = loadTournamentsFromFile(repoConfig);
   const f = getFeaturedTournament(all, new Date('2026-09-05T12:00:00Z'));
-  assert.equal(f.id, 'summer-session-2026');
+  assert.equal(f.id, 'autumn-arc-2026');
+  assert.equal(f.featured_state, 'live');
+});
+
+test('Autumn Arc is recently_ended a few days after Dec 1', () => {
+  const all = loadTournamentsFromFile(repoConfig);
+  const f = getFeaturedTournament(all, new Date('2026-12-05T12:00:00Z'));
+  assert.equal(f.id, 'autumn-arc-2026');
   assert.equal(f.featured_state, 'recently_ended');
 });
 
