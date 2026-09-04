@@ -1,7 +1,7 @@
 {
   "generator": "PixelLab animate-with-text-v3",
-  "raw_request": "docs/verification/pixellab-flappy/bert-flight-hires-2026-09-04/request.json",
-  "raw_job": "docs/verification/pixellab-flappy/bert-flight-hires-2026-09-04/job.json",
+  "raw_request": "docs/verification/pixellab-flappy/bert-flight-balance-2026-09-04/request.json",
+  "raw_job": "docs/verification/pixellab-flappy/bert-flight-balance-2026-09-04/job.json",
   "canonical_reference": "assets/reference/bert-8angle-2026-07-07.jpg",
   "seed": "assets/pixellab/bert-flap/seed-right.png",
   "endpoint_size": [
@@ -10,5 +10,5 @@
   ],
   "integrated_frames": 8,
   "omitted_loop_closer": "raw frame_8 duplicates the canonical first/last reference",
-  "identity_lock": "canonical seed body over PixelLab-authored tail motion"
+  "identity_lock": "canonical head, hat, muzzle, and leg base over PixelLab-authored tail and counterbalancing-arm motion"
 }

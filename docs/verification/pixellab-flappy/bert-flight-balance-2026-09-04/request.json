@@ -1,0 +1,11 @@
+{
+  "endpoint": "/animate-with-text-v3",
+  "description": "Canonical Bert, the exact right-facing side-view dog from the supplied authoritative eight-angle turnaround: warm brown fur, long floppy ears, black nose, black bucket hat, blue hoodie, compact body, short legs, clean transparent-background game sprite",
+  "action": "Create a seamless eight-phase side-view flying loop. Bert flies by flapping his long tail up and down as the sole lift source. His arms actively counterbalance the tail: when the tail sweeps upward, the near arm reaches a little forward and the far arm peeks slightly backward; when the tail sweeps downward, both arms reverse in a small controlled arc. Bend elbows naturally, keep paws readable, and make the motion clearly purposeful but restrained. Add only a tiny torso lean; keep the face, hat, ears, hoodie design, body proportions, feet, outline, palette, viewing angle, transparent background, and exact character identity unchanged. No wings, no props, no extra limbs, no camera motion, no rotation, no squash, no blur.",
+  "first_frame_source": "/opt/Flappy-Bert/assets/pixellab/bert-flap/seed-right.png",
+  "last_frame_source": "/opt/Flappy-Bert/assets/pixellab/bert-flap/seed-right.png",
+  "frame_count": 8,
+  "seed": 829,
+  "drift_threshold": 0,
+  "enhance_prompt": false
+}

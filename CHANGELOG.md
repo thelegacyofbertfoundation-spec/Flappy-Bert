@@ -15,8 +15,11 @@
   Existing procedural fallback behavior and premium sprite skins are unchanged.
 - Desktop landscape windows now use the centered portrait playfield without
   showing the phone-only rotate wall; compact coarse-pointer devices retain it.
-- Captures and the full animation contact sheet live under
-  `docs/verification/pixellab-flappy/bert-flight-hires-2026-09-04/`.
+- Follow-up animation pass gives both arms a restrained counter-swing: the near
+  paw reaches forward while the far paw moves behind the torso, reversing with
+  the tail stroke. Face, hat, muzzle, and leg base remain canonical and locked.
+- Initial and balance-pass captures, raw jobs, prompts, and contact sheets live
+  under `docs/verification/pixellab-flappy/bert-flight-*-2026-09-04/`.
 
 ## 2026-08-31 — SEASON 5: The Autumn Arc (deployed at the 00:00 UTC Sep 1 boundary)
 
