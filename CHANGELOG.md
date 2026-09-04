@@ -31,6 +31,10 @@
   under `docs/verification/pixellab-flappy/bert-flight-*-2026-09-04/`; premium
   skin source requests, raw frames, locked sheets, and Chromium captures are in
   `docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/`.
+- Removed the stale high-sky procedural sun from the upgraded Season 5 world.
+  The authored dusk strips now exclusively own the sunrise/sunset treatment;
+  the procedural sun remains available only if those world assets fail to
+  decode, preserving the existing fallback without showing two suns.
 
 ## 2026-08-31 — SEASON 5: The Autumn Arc (deployed at the 00:00 UTC Sep 1 boundary)
 

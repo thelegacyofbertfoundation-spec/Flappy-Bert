@@ -3642,9 +3642,12 @@ function render() {
   ctx.restore();
   }
   
-  // Sun — fades IN as day rises (mirror of the moon, which fades out). Summer glow.
+  // The Season 5 dusk strips author their own horizon sun. Keep the legacy
+  // procedural sun strictly as a decode fallback; drawing both produces a
+  // second sun fixed high in the sky that cannot follow the authored cycle.
+  const worldArtOwnsSun = typeof s5WorldReady === 'function' && s5WorldReady();
   const sunAlpha = Math.max(0, Math.min(1, (t - 0.15) / 0.6));
-  if (sunAlpha > 0.04) {
+  if (!worldArtOwnsSun && sunAlpha > 0.04) {
     const sunX = w * 0.22;
     const sunY = h * 0.14;
     const sunR = Math.min(30, w * 0.07);

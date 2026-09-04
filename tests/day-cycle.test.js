@@ -51,3 +51,14 @@ test('flappy_bert.html: cycle + weight literals match the mirror', () => {
   assert.ok(html.includes('clamp((t - 0.6) / 0.25)'), 'day weight literal drift');
   assert.ok(html.includes('clamp((0.4 - t) / 0.25)'), 'night weight literal drift');
 });
+
+test('flappy_bert.html: upgraded world art owns the sun without a procedural duplicate', () => {
+  assert.ok(
+    html.includes("const worldArtOwnsSun = typeof s5WorldReady === 'function' && s5WorldReady();"),
+    'world-art sun ownership guard missing',
+  );
+  assert.ok(
+    html.includes('if (!worldArtOwnsSun && sunAlpha > 0.04)'),
+    'legacy sun is not restricted to the world-art decode fallback',
+  );
+});
