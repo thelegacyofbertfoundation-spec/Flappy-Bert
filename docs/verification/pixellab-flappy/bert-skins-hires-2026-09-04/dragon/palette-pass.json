@@ -1,0 +1,17 @@
+{
+  "skin": "dragon",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": [
+    45,
+    135,
+    62
+  ],
+  "hat_target_rgb": [
+    48,
+    145,
+    60
+  ],
+  "hoodie_pixels": 5141,
+  "hat_pixels": 4601
+}

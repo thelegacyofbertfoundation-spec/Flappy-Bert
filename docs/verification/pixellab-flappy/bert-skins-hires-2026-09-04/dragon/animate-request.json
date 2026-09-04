@@ -1,0 +1,10 @@
+{
+  "endpoint": "/animate-with-text-v3",
+  "action": "Create a seamless eight-phase right-facing side-view flying loop. Bert stays airborne by flapping his long tail in a clear up/down power stroke as the sole source of lift. His arms actively counterbalance: the near paw reaches a little forward while the far paw moves slightly behind, then both reverse with the tail stroke. Use a restrained elbow bend and tiny torso lean; keep the action readable at small game scale. Keep the outfit design, face, headwear, fur, proportions, feet, outline, palette, right-facing angle, framing, and transparent background unchanged. The tiny costume wings remain folded and static. No camera movement, rotation, squash, blur, cropping, props, extra limbs, or background.",
+  "first_frame_source": "/opt/Flappy-Bert/docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/base.png",
+  "last_frame_source": "/opt/Flappy-Bert/docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/base.png",
+  "frame_count": 8,
+  "seed": 941,
+  "drift_threshold": 0,
+  "enhance_prompt": false
+}

@@ -12,14 +12,25 @@
   lock, dynamic frame embedding, and an executable visual-asset gate.
 - The menu and gameplay now render the illustration with smooth scaling in a
   square 54px gameplay box, eliminating the old padded-canvas/tiny-sprite look.
-  Existing procedural fallback behavior and premium sprite skins are unchanged.
+  Existing procedural fallback behavior is unchanged.
 - Desktop landscape windows now use the centered portrait playfield without
   showing the phone-only rotate wall; compact coarse-pointer devices retain it.
 - Follow-up animation pass gives both arms a restrained counter-swing: the near
   paw reaches forward while the far paw moves behind the torso, reversing with
   the tail stroke. Face, hat, muzzle, and leg base remain canonical and locked.
+- Fixed the separate premium-skin path that was still serving its old five-frame
+  animation. Pumpkin, knight, wizard, ninja, dragon, and king now each have an
+  eight-frame 256×256 PixelLab tail-flight loop with balancing arms, a locked
+  face/headwear/leg identity region, square high-resolution gameplay rendering,
+  animated shop previews, and the equipped outfit on the menu hero.
+- Added `tools/verify-skin-flight.mjs` and an equipped-skin browser smoke. The
+  asset gate checks all 48 premium frames, exact accepted-base frame zero,
+  transparent composition, identity lock, unique frames, tail motion, balance
+  motion, forward arm reach, and the embedded runtime frame counts.
 - Initial and balance-pass captures, raw jobs, prompts, and contact sheets live
-  under `docs/verification/pixellab-flappy/bert-flight-*-2026-09-04/`.
+  under `docs/verification/pixellab-flappy/bert-flight-*-2026-09-04/`; premium
+  skin source requests, raw frames, locked sheets, and Chromium captures are in
+  `docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/`.
 
 ## 2026-08-31 — SEASON 5: The Autumn Arc (deployed at the 00:00 UTC Sep 1 boundary)
 

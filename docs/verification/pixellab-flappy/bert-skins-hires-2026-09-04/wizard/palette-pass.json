@@ -1,0 +1,17 @@
+{
+  "skin": "wizard",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": [
+    105,
+    48,
+    162
+  ],
+  "hat_target_rgb": [
+    115,
+    48,
+    168
+  ],
+  "hoodie_pixels": 5397,
+  "hat_pixels": 4791
+}

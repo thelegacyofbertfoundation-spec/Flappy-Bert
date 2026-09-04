@@ -1,0 +1,13 @@
+{
+  "skin": "pumpkin",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": [
+    205,
+    91,
+    28
+  ],
+  "hat_target_rgb": null,
+  "hoodie_pixels": 5383,
+  "hat_pixels": 0
+}

@@ -78,7 +78,7 @@ function inBalanceEnvelope(x, y) {
 function canonicalIdentityLock(x, y) {
   // Preserve the complete upper head/hat plus the muzzle in front of the moving
   // paw. Preserve the feet/leg base so only the requested arms and torso lean move.
-  const headAndHat = y < 121 || (x >= 149 && y < 144);
+  const headAndHat = y < 121 || (x >= 149 && y < 134);
   const feetAndLegBase = y >= 205;
   return headAndHat || feetAndLegBase;
 }

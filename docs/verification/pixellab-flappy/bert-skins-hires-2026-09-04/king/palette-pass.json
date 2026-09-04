@@ -1,0 +1,9 @@
+{
+  "skin": "king",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": null,
+  "hat_target_rgb": null,
+  "hoodie_pixels": 0,
+  "hat_pixels": 0
+}

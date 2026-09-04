@@ -1,0 +1,12 @@
+{
+  "endpoint": "/create-image-pixflux",
+  "description": "Use case: identity-preserve. Asset type: transparent high-resolution game character sprite. Primary request: edit the input canonical Bert sprite so he wears a deep-purple wizard robe and tall pointed purple wizard hat with small yellow stars; keep both paws and the long furry tail visible. Input image: edit target and absolute authority for Bert identity, pose, proportions, line quality, palette treatment, framing, and right-facing angle. Style/medium: preserve the input clean polished digital illustration exactly; no pixel-art downgrade. Composition: full body and complete tail visible, same 256x256 placement and scale as input. Constraints: change only the outfit; keep face, fur markings, floppy ears, muzzle, body proportions, standing pose, arms, feet, tail, outline, lighting, and transparent background unchanged. Avoid: wings except the specified folded dragon-costume decoration, props, extra limbs, text, scenery, shadows, camera changes, cropping, blur, and opaque background.",
+  "image_size": {
+    "width": 256,
+    "height": 256
+  },
+  "no_background": true,
+  "init_image_source": "/opt/Flappy-Bert/assets/pixellab/bert-flap/seed-right.png",
+  "init_image_strength": 125,
+  "text_guidance_scale": 8
+}

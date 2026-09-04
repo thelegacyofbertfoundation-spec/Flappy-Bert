@@ -1,0 +1,13 @@
+{
+  "skin": "knight",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": [
+    158,
+    170,
+    184
+  ],
+  "hat_target_rgb": null,
+  "hoodie_pixels": 5033,
+  "hat_pixels": 0
+}

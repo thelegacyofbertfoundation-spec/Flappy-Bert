@@ -7,6 +7,8 @@ const path = require('path');
 
 const outputDir = process.env.FLAPPY_SMOKE_DIR || 'docs/verification/pixellab-flappy';
 fs.mkdirSync(outputDir, { recursive: true });
+const smokeSkin = process.env.FLAPPY_SMOKE_SKIN || '';
+const shotSuffix = smokeSkin ? `-${smokeSkin}` : '';
 const viewportMatch = /^(\d+)x(\d+)$/.exec(process.env.FLAPPY_SMOKE_VIEWPORT || '420x740');
 if (!viewportMatch) throw new Error('FLAPPY_SMOKE_VIEWPORT must look like 1280x800');
 const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch[2]) };
@@ -30,6 +32,13 @@ const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 
   await page.goto('file:///opt/Flappy-Bert/flappy_bert.html', { waitUntil: 'load' });
+  if (smokeSkin) {
+    await page.evaluate((id) => {
+      const skin = SKINS.find((entry) => entry.id === id && entry.sprite);
+      if (!skin) throw new Error(`unknown premium smoke skin: ${id}`);
+      G.equippedSkin = id;
+    }, smokeSkin);
+  }
   await page.waitForTimeout(2500);
 
   const state = await page.evaluate(() => {
@@ -42,6 +51,14 @@ const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch
         : 'no-array';
     } catch (e) { r.flapDimensionsErr = e.message; }
     try { r.sprites = Object.fromEntries(Object.keys(PL_SPR).map((k) => [k, plReady(k)])); } catch (e) { r.sprErr = e.message; }
+    try {
+      r.equippedSkin = G.equippedSkin;
+      r.skinFrames = Object.fromEntries(Object.entries(SKIN_FRAMES).map(([id, frames]) => [id, {
+        ready: skinFramesReady(id),
+        count: frames.length,
+        dimensions: frames.map((im) => [im.naturalWidth, im.naturalHeight]),
+      }]));
+    } catch (e) { r.skinFramesErr = e.message; }
     try { r.gState = (typeof G !== 'undefined') ? G.state : 'no-G'; } catch (e) { r.gErr = e.message; }
     try { r.landscapeWarningDisplay = getComputedStyle(document.getElementById('landscapeWarning')).display; } catch (e) { r.warningErr = e.message; }
     try {
@@ -53,7 +70,7 @@ const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch
   if (state.landscapeWarningDisplay !== 'none') {
     errors.push(`rotate wall unexpectedly visible at ${viewport.width}x${viewport.height}`);
   }
-  await page.screenshot({ path: path.join(outputDir, 'browser-menu.png') });
+  await page.screenshot({ path: path.join(outputDir, `browser-menu${shotSuffix}.png`) });
 
   // Force a gameplay frame with enemies + tokens, let the draw loop run, screenshot.
   let playShot = false;
@@ -69,7 +86,7 @@ const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch
       }
     });
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: path.join(outputDir, 'browser-play.png') });
+    await page.screenshot({ path: path.join(outputDir, `browser-play${shotSuffix}.png`) });
     playShot = true;
   } catch (e) { errors.push('play-setup: ' + e.message); }
 

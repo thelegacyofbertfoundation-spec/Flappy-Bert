@@ -1,0 +1,15 @@
+{
+  "generator": "PixelLab create-image-pixflux + animate-with-text-v3",
+  "themed_base": "docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/base.png",
+  "theme_request": "docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/theme-request.json",
+  "animate_request": "docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/animate-request.json",
+  "animate_job": "docs/verification/pixellab-flappy/bert-skins-hires-2026-09-04/dragon/animate-job.json",
+  "canonical_reference": "assets/reference/bert-8angle-2026-07-07.jpg",
+  "canonical_seed": "assets/pixellab/bert-flap/seed-right.png",
+  "endpoint_size": [
+    256,
+    256
+  ],
+  "integrated_frames": 8,
+  "identity_lock": "accepted themed base outside PixelLab-authored tail and counterbalancing-arm motion envelopes"
+}

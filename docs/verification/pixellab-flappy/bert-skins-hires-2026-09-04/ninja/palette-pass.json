@@ -1,0 +1,17 @@
+{
+  "skin": "ninja",
+  "source": "base-prestyle.png",
+  "output": "base.png",
+  "hoodie_target_rgb": [
+    34,
+    38,
+    48
+  ],
+  "hat_target_rgb": [
+    28,
+    30,
+    38
+  ],
+  "hoodie_pixels": 5086,
+  "hat_pixels": 5367
+}

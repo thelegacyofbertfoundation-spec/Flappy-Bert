@@ -41,7 +41,7 @@ function inBalanceEnvelope(x, y) {
 }
 
 function canonicalIdentityLock(x, y) {
-  return y < 121 || (x >= 149 && y < 144) || y >= 205;
+  return y < 121 || (x >= 149 && y < 134) || y >= 205;
 }
 
 function stableBodyMismatch(frame) {
