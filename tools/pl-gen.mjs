@@ -11,7 +11,7 @@
 // Usage:
 //   node tools/pl-gen.mjs balance
 //   node tools/pl-gen.mjs sprite "<description>" --name jeet --size 48 [--guidance 8] [--no-palette] [--out <dir>]
-//   node tools/pl-gen.mjs animate "<description>" "<action>" --from assets/base-bert.png --frames 4 --name bert-flap [--out <dir>]
+//   node tools/pl-gen.mjs animate "<description>" "<action>" --from assets/base-bert.png --frames 4 --name bert-flap [--last <loop.png>] [--seed N] [--drift N] [--out <dir>]
 //
 // Output dir defaults to docs/verification/pixellab-flappy/<name>/.
 
@@ -134,15 +134,54 @@ async function cmdAnimate(pos, opt) {
     firstPng = Buffer.from(s.image.base64, 'base64');
   }
   let fi = PL.decodePng(firstPng);
-  if (fi.width < 64 || fi.height < 64) {
-    const k = Math.ceil(64 / Math.min(fi.width, fi.height));
-    fi = PL.scaleNearest(fi, k);
-    firstPng = PL.encodePng(fi.width, fi.height, fi.rgba);
-    console.log(`  upscaled first frame ${k}x -> ${fi.width}x${fi.height}`);
+  const sourceSize = { width: fi.width, height: fi.height };
+  let upscale = 1;
+  if (fi.width > 256 || fi.height > 256) {
+    throw new Error(`animate: first frame ${fi.width}x${fi.height} exceeds PixelLab's 256x256 endpoint limit`);
   }
-  const resp = await post(PL.ENDPOINTS.animate, PL.bodyForAnimate({
+  if (fi.width < 64 || fi.height < 64) {
+    upscale = Math.ceil(64 / Math.min(fi.width, fi.height));
+    fi = PL.scaleNearest(fi, upscale);
+    if (fi.width > 256 || fi.height > 256) {
+      throw new Error(`animate: automatic upscale would exceed 256x256 (${fi.width}x${fi.height})`);
+    }
+    firstPng = PL.encodePng(fi.width, fi.height, fi.rgba);
+    console.log(`  upscaled first frame ${upscale}x -> ${fi.width}x${fi.height}`);
+  }
+  const body = PL.bodyForAnimate({
     firstFrameB64: firstPng.toString('base64'), action, frames: +(opt.frames || 4),
-  }));
+    enhance: !opt['no-enhance'],
+  });
+  if (opt.last) {
+    let lastPng = readFileSync(resolve(opt.last));
+    let last = PL.decodePng(lastPng);
+    if (upscale > 1 && last.width === sourceSize.width && last.height === sourceSize.height) {
+      last = PL.scaleNearest(last, upscale);
+      lastPng = PL.encodePng(last.width, last.height, last.rgba);
+    }
+    if (last.width !== fi.width || last.height !== fi.height) {
+      throw new Error(`animate: last frame ${last.width}x${last.height} must match first frame ${fi.width}x${fi.height}`);
+    }
+    body.last_frame = { base64: lastPng.toString('base64') };
+  }
+  if (opt.seed !== undefined) body.seed = +opt.seed;
+  if (opt.drift !== undefined) body.drift_threshold = +opt.drift;
+  writeFileSync(join(dir, 'request.json'), JSON.stringify({
+    endpoint: PL.ENDPOINTS.animate,
+    description,
+    action,
+    first_frame_source: resolve(opt.from || ''),
+    last_frame_source: opt.last ? resolve(opt.last) : null,
+    frame_count: +(opt.frames || 4),
+    seed: opt.seed === undefined ? null : +opt.seed,
+    drift_threshold: opt.drift === undefined ? null : +opt.drift,
+    enhance_prompt: !opt['no-enhance'],
+  }, null, 2));
+  const resp = await post(PL.ENDPOINTS.animate, body);
+  writeFileSync(join(dir, 'job.json'), JSON.stringify({
+    background_job_id: resp.background_job_id,
+    usage: resp.usage || null,
+  }, null, 2));
   const job = await waitJob(resp.background_job_id, 'animate');
   const imgs = (job.last_response?.images || []).map((im) => Buffer.from(im.base64, 'base64'));
   if (!imgs.length) throw new Error('animate: job returned no frames');

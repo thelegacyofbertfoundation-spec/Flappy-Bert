@@ -1,5 +1,21 @@
 # Flappy Bert Changelog
 
+## 2026-09-04 — Canonical high-resolution Bert flight loop
+
+- Replaced the undersized five-frame pixel Bert with an eight-frame, 256×256
+  PixelLab flight cycle derived from the authoritative eight-angle turnaround.
+  Bert's right-facing body is the actual reference-sheet pose—not a
+  reinterpretation—and is held invariant while his plume tail makes the
+  vertical power stroke that keeps him airborne.
+- Added a reproducible art path: canonical crop/background extraction,
+  PixelLab v3 animation request + raw job evidence, deterministic identity
+  lock, dynamic frame embedding, and an executable visual-asset gate.
+- The menu and gameplay now render the illustration with smooth scaling in a
+  square 54px gameplay box, eliminating the old padded-canvas/tiny-sprite look.
+  Existing procedural fallback behavior and premium sprite skins are unchanged.
+- Captures and the full animation contact sheet live under
+  `docs/verification/pixellab-flappy/bert-flight-hires-2026-09-04/`.
+
 ## 2026-08-31 — SEASON 5: The Autumn Arc (deployed at the 00:00 UTC Sep 1 boundary)
 
 The biggest update since launch, shipped in one reviewed package at the exact

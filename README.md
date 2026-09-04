@@ -66,9 +66,12 @@ node tools/browser-smoke.cjs      # real-chromium boot smoke
 node tools/season5-art-shots.cjs  # per-band art judge lane (HTTP-served)
 ```
 
-Art regeneration: `tools/pl-gen.mjs` (sprites), `tools/gen-skins.mjs`
-(premium skins), `tools/inject-season5-art.mjs` (re-embeds the Season 5
-art block). See CLAUDE.md §"Season 5 world-art pass".
+Art regeneration: `tools/pl-gen.mjs` (sprites),
+`tools/prepare-bert-flight-seed.mjs` + `tools/lock-bert-flight-identity.mjs`
+(canonical Bert tail-flight loop), `tools/gen-skins.mjs` (premium skins), and
+`tools/inject-season5-art.mjs` (re-embeds the Season 5 art block). Run
+`node tools/verify-bert-flight.mjs` after changing Bert. See CLAUDE.md's art
+pipeline notes.
 
 ## Deploy
 

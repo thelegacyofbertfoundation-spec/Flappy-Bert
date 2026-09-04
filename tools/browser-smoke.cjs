@@ -2,6 +2,11 @@
 // capture runtime errors (the new draw code runs every frame, so a bug floods console),
 // verify sprites loaded, and screenshot a live gameplay state.
 const { chromium } = require('/opt/facelift/node_modules/playwright');
+const fs = require('fs');
+const path = require('path');
+
+const outputDir = process.env.FLAPPY_SMOKE_DIR || 'docs/verification/pixellab-flappy';
+fs.mkdirSync(outputDir, { recursive: true });
 
 (async () => {
   const browser = await chromium.launch({
@@ -10,7 +15,15 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
   });
   const page = await browser.newPage({ viewport: { width: 420, height: 740 } });
   const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push('console.error: ' + m.text()); });
+  const expectedWarnings = [];
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const message = 'console.error: ' + m.text();
+    // The smoke opens a local file with no application server. API fetches are
+    // expected to fail there; graphics/decode/runtime errors are still fatal.
+    if (message.includes('Fetch API cannot load file:///api/')) expectedWarnings.push(message);
+    else errors.push(message);
+  });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 
   await page.goto('file:///opt/Flappy-Bert/flappy_bert.html', { waitUntil: 'load' });
@@ -19,11 +32,21 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
   const state = await page.evaluate(() => {
     const r = {};
     try { r.flapReady = (typeof bertFlapReady === 'function') ? bertFlapReady() : 'no-fn'; } catch (e) { r.flapErr = e.message; }
+    try {
+      r.flapFrames = Array.isArray(bertFlapFrames) ? bertFlapFrames.length : 'no-array';
+      r.flapDimensions = Array.isArray(bertFlapFrames)
+        ? bertFlapFrames.map((im) => [im.naturalWidth, im.naturalHeight])
+        : 'no-array';
+    } catch (e) { r.flapDimensionsErr = e.message; }
     try { r.sprites = Object.fromEntries(Object.keys(PL_SPR).map((k) => [k, plReady(k)])); } catch (e) { r.sprErr = e.message; }
     try { r.gState = (typeof G !== 'undefined') ? G.state : 'no-G'; } catch (e) { r.gErr = e.message; }
+    try {
+      const nav = performance.getEntriesByType('navigation')[0];
+      r.domCompleteMs = nav ? Math.round(nav.domComplete) : null;
+    } catch (e) { r.navErr = e.message; }
     return r;
   });
-  await page.screenshot({ path: 'docs/verification/pixellab-flappy/browser-menu.png' });
+  await page.screenshot({ path: path.join(outputDir, 'browser-menu.png') });
 
   // Force a gameplay frame with enemies + tokens, let the draw loop run, screenshot.
   let playShot = false;
@@ -39,11 +62,12 @@ const { chromium } = require('/opt/facelift/node_modules/playwright');
       }
     });
     await page.waitForTimeout(1000);
-    await page.screenshot({ path: 'docs/verification/pixellab-flappy/browser-play.png' });
+    await page.screenshot({ path: path.join(outputDir, 'browser-play.png') });
     playShot = true;
   } catch (e) { errors.push('play-setup: ' + e.message); }
 
   console.log('STATE:', JSON.stringify(state));
+  console.log('EXPECTED FILE-API WARNINGS:', expectedWarnings.length);
   console.log('RUNTIME ERRORS:', errors.length ? JSON.stringify(errors, null, 1) : 'NONE');
   console.log('playShot:', playShot);
   await browser.close();

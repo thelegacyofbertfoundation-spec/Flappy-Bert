@@ -3,6 +3,10 @@
 // asset is a valid drawable image and shows in-context cohesion.
 const { createCanvas, loadImage } = require('canvas');
 const fs = require('fs');
+const path = require('path');
+
+const outputDir = process.env.FLAPPY_SMOKE_DIR || 'docs/verification/pixellab-flappy';
+fs.mkdirSync(outputDir, { recursive: true });
 
 (async () => {
   const W = 480, H = 320, gndY = H - 50;
@@ -32,13 +36,14 @@ const fs = require('fs');
 
   const img = async (p) => { try { return await loadImage(p); } catch (e) { console.error('LOAD FAIL', p, e.message); return null; } };
 
-  // Bert flap frame at game scale (draw box ~48x40 like the game)
+  // Turnaround-locked Bert frame at game scale (square 54px box like drawBert)
   const flap = await img('assets/pixellab/bert-flap/frame_2.png');
   const status = {};
   if (flap) {
-    const size = 44, halfS = size / 2;
+    const size = 40, drawSize = Math.round(size * 1.35);
     ctx.save(); ctx.translate(110, 150); ctx.rotate(-0.15);
-    ctx.drawImage(flap, -halfS * 1.2, -halfS, size * 1.2, size);
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(flap, -drawSize / 2, -drawSize / 2, drawSize, drawSize);
     ctx.restore();
     status.bertFlap = `${flap.width}x${flap.height}`;
   } else status.bertFlap = 'FAIL';
@@ -60,7 +65,7 @@ const fs = require('fs');
   const hunter = await img('assets/pixellab/hunter.png');
   if (hunter) { const d = 28 * 2.6; ctx.drawImage(hunter, 290 - d / 2, 250 - d / 2, d, d); status.hunter = `${hunter.width}x${hunter.height}`; } else status.hunter = 'FAIL';
 
-  fs.writeFileSync('docs/verification/pixellab-flappy/INGAME-composite.png', cv.toBuffer('image/png'));
+  fs.writeFileSync(path.join(outputDir, 'INGAME-composite.png'), cv.toBuffer('image/png'));
   console.log('asset load status:', JSON.stringify(status));
   const fails = Object.entries(status).filter(([, v]) => v === 'FAIL');
   console.log(fails.length ? `FAILURES: ${fails.map(f => f[0]).join(',')}` : 'ALL ASSETS LOADED + DREW OK');

@@ -1,0 +1,11 @@
+{
+  "endpoint": "/animate-with-text-v3",
+  "description": "Canonical Bert right-facing flight sprite",
+  "action": "Create a seamless side-view flight loop. Animate only Bert's large bushy plume tail as the flight mechanism: one powerful wing-like vertical flap cycle, sweeping from raised over his back to straight behind him, then down and back up. Keep Bert's head, pointed ears, orange-red bucket hat, face, navy blue hoodie, arms, torso, legs, and feet perfectly still and identical to the first frame. Fixed right-facing side view, fixed camera, fixed scale, fixed position. Preserve every color, outline, proportion, and facial feature. No wings, no propeller, no new objects, no body morphing, no walking, no background. The final frame exactly matches the first frame.",
+  "first_frame_source": "/opt/Flappy-Bert/assets/pixellab/bert-flap/seed-right.png",
+  "last_frame_source": "/opt/Flappy-Bert/assets/pixellab/bert-flap/seed-right.png",
+  "frame_count": 8,
+  "seed": 817,
+  "drift_threshold": 0,
+  "enhance_prompt": false
+}
