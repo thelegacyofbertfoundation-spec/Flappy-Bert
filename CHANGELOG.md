@@ -13,6 +13,8 @@
 - The menu and gameplay now render the illustration with smooth scaling in a
   square 54px gameplay box, eliminating the old padded-canvas/tiny-sprite look.
   Existing procedural fallback behavior and premium sprite skins are unchanged.
+- Desktop landscape windows now use the centered portrait playfield without
+  showing the phone-only rotate wall; compact coarse-pointer devices retain it.
 - Captures and the full animation contact sheet live under
   `docs/verification/pixellab-flappy/bert-flight-hires-2026-09-04/`.
 

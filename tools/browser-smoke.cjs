@@ -7,13 +7,16 @@ const path = require('path');
 
 const outputDir = process.env.FLAPPY_SMOKE_DIR || 'docs/verification/pixellab-flappy';
 fs.mkdirSync(outputDir, { recursive: true });
+const viewportMatch = /^(\d+)x(\d+)$/.exec(process.env.FLAPPY_SMOKE_VIEWPORT || '420x740');
+if (!viewportMatch) throw new Error('FLAPPY_SMOKE_VIEWPORT must look like 1280x800');
+const viewport = { width: Number(viewportMatch[1]), height: Number(viewportMatch[2]) };
 
 (async () => {
   const browser = await chromium.launch({
     args: ['--use-gl=angle', '--use-angle=swiftshader', '--ignore-gpu-blocklist',
       '--enable-unsafe-swiftshader', '--no-sandbox'],
   });
-  const page = await browser.newPage({ viewport: { width: 420, height: 740 } });
+  const page = await browser.newPage({ viewport });
   const errors = [];
   const expectedWarnings = [];
   page.on('console', (m) => {
@@ -40,12 +43,16 @@ fs.mkdirSync(outputDir, { recursive: true });
     } catch (e) { r.flapDimensionsErr = e.message; }
     try { r.sprites = Object.fromEntries(Object.keys(PL_SPR).map((k) => [k, plReady(k)])); } catch (e) { r.sprErr = e.message; }
     try { r.gState = (typeof G !== 'undefined') ? G.state : 'no-G'; } catch (e) { r.gErr = e.message; }
+    try { r.landscapeWarningDisplay = getComputedStyle(document.getElementById('landscapeWarning')).display; } catch (e) { r.warningErr = e.message; }
     try {
       const nav = performance.getEntriesByType('navigation')[0];
       r.domCompleteMs = nav ? Math.round(nav.domComplete) : null;
     } catch (e) { r.navErr = e.message; }
     return r;
   });
+  if (state.landscapeWarningDisplay !== 'none') {
+    errors.push(`rotate wall unexpectedly visible at ${viewport.width}x${viewport.height}`);
+  }
   await page.screenshot({ path: path.join(outputDir, 'browser-menu.png') });
 
   // Force a gameplay frame with enemies + tokens, let the draw loop run, screenshot.

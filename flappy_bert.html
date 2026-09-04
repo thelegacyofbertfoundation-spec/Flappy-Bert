@@ -1233,6 +1233,12 @@ function init() {
   requestAnimationFrame(gameLoop);
 }
 
+function shouldShowLandscapeWarning(width, height, coarsePointer) {
+  // A desktop landscape window already gets a centered portrait playfield.
+  // Reserve the rotate wall for compact touch devices that can actually turn.
+  return width > height * 1.2 && coarsePointer && Math.min(width, height) <= 600;
+}
+
 function resizeCanvas() {
   const dpr = window.devicePixelRatio || 1;
   let w = window.innerWidth;
@@ -1277,11 +1283,14 @@ function resizeCanvas() {
   }
 
   // Show/hide landscape warning
-  const isLandscape = window.innerWidth > window.innerHeight * 1.2;
+  const coarsePointer = typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: coarse)').matches;
+  const showLandscapeWarning = shouldShowLandscapeWarning(
+    window.innerWidth, window.innerHeight, coarsePointer);
   const warn = document.getElementById('landscapeWarning');
   if (warn) {
-    warn.style.display = isLandscape ? 'flex' : 'none';
-    if (isLandscape && G.state === 'playing' && !G.paused) {
+    warn.style.display = showLandscapeWarning ? 'flex' : 'none';
+    if (showLandscapeWarning && G.state === 'playing' && !G.paused) {
       // Route through togglePause so the pauseBtn glyph stays in sync (previously
       // this set state directly and left the ⏸ glyph showing while paused).
       togglePause();
