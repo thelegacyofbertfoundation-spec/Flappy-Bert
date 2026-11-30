@@ -78,6 +78,18 @@ function init() {
 
     CREATE INDEX IF NOT EXISTS idx_tscore_tournament
       ON tournament_scores(tournament_id, score DESC);
+
+    -- Prize claim codes (lib/prize-claim.js). One random code per
+    -- (tournament, player), stored on first issue and never changed. No FK on
+    -- purpose: a code must survive score removal so the owner can still look up
+    -- a code that was messaged in before a disqualification.
+    CREATE TABLE IF NOT EXISTS prize_claim_codes (
+      tournament_id TEXT    NOT NULL,
+      telegram_id   INTEGER NOT NULL,
+      code          TEXT    NOT NULL UNIQUE,
+      created_at    TEXT    DEFAULT (datetime('now')),
+      PRIMARY KEY (tournament_id, telegram_id)
+    );
   `);
 
   // Phase 1: badges column
@@ -355,6 +367,25 @@ function unbanPlayer(telegramId) {
   db.prepare('DELETE FROM banned_players WHERE telegram_id = ?').run(telegramId);
 }
 
+// ── Prize claim codes ───────────────────────────────────────────────
+function getPrizeClaimCode(tournamentId, telegramId) {
+  const row = db.prepare('SELECT code FROM prize_claim_codes WHERE tournament_id = ? AND telegram_id = ?').get(tournamentId, telegramId);
+  return row ? row.code : null;
+}
+
+// Stores `code` for (tournament, player) unless that pair already has one, and
+// returns whichever code is now on record for the pair. Returns null only when
+// `code` collides with ANOTHER pair's code (caller retries with a fresh one).
+function createPrizeClaimCode(tournamentId, telegramId, code) {
+  db.prepare('INSERT OR IGNORE INTO prize_claim_codes (tournament_id, telegram_id, code) VALUES (?, ?, ?)').run(tournamentId, telegramId, code);
+  return getPrizeClaimCode(tournamentId, telegramId);
+}
+
+// Admin lookup: who does a code belong to? (case-insensitive)
+function findPrizeClaimByCode(code) {
+  return db.prepare('SELECT tournament_id, telegram_id, code, created_at FROM prize_claim_codes WHERE code = ? COLLATE NOCASE').get(String(code || '').trim()) || null;
+}
+
 function isBanned(telegramId) {
   return !!db.prepare('SELECT 1 FROM banned_players WHERE telegram_id = ?').get(telegramId);
 }
@@ -462,6 +493,9 @@ module.exports = {
   banPlayer,
   unbanPlayer,
   isBanned,
+  getPrizeClaimCode,
+  createPrizeClaimCode,
+  findPrizeClaimByCode,
   updatePlayerBadges,
   archiveWeek,
   getArchiveList,

@@ -713,6 +713,14 @@ html, body {
   <div class="shop-panel" style="border-color:#ffd700;max-height:90vh;overflow-y:auto">
     <div class="shop-title" style="color:#ffd700">&#x1F3DF; TOURNAMENTS</div>
 
+    <div id="prizeClaimSection" style="display:none;margin-top:8px"></div>
+
+    <div id="tournamentSectionPaused" style="display:none;margin-top:8px;background:rgba(0,229,255,0.06);border:1px solid rgba(0,229,255,0.35);border-radius:8px;padding:12px;text-align:center">
+      <div style="font-size:clamp(8px,1.8vw,11px);color:#00e5ff;line-height:1.6">&#x1F4F1; FLAPPY BERT APP COMING SOON</div>
+      <div style="font-size:clamp(7px,1.6vw,9px);color:#e8e8f0;margin-top:8px;line-height:1.8">NO TOURNAMENT RUNNING RIGHT NOW</div>
+      <div style="font-size:clamp(6px,1.4vw,8px);color:#a8acc4;margin-top:6px;line-height:1.9">KEEP FLAPPING FOR FUN &#x2014; WEEKLY RANKINGS STILL COUNT. PAST RESULTS ARE BELOW.</div>
+    </div>
+
     <div id="tournamentSectionLive" style="display:none;margin-top:8px">
       <div style="font-size:clamp(6px,1.4vw,8px);color:#ff4d4d;letter-spacing:2px;margin-bottom:6px">&#x1F534; LIVE</div>
       <div id="tournamentLiveBody"></div>
@@ -771,6 +779,11 @@ html, body {
   <button class="btn btn-primary btn-play" onclick="startGame()">&#9654; PLAY</button>
   <button class="btn btn-secondary" id="tournamentBtn" onclick="showTournament()" style="display:none;border-color:#ffd700;color:#ffd700;animation:pulse 2s infinite">&#x1F3DF; TOURNAMENT</button>
   <div id="tournamentStatus" style="font-size:clamp(5px,1.2vw,7px);color:#ffd700;margin-top:4px;display:none"></div>
+  <button class="btn btn-gold" id="prizeClaimBtn" onclick="showTournament()" style="display:none;animation:pulse 2s infinite">&#x1F381; CLAIM YOUR PRIZE</button>
+  <div id="appSoonNote" style="display:none;margin:10px 0 8px;text-align:center;line-height:2">
+    <div style="font-size:clamp(7px,1.7vw,10px);color:#00e5ff;letter-spacing:1px">&#x1F4F1; FLAPPY BERT APP COMING SOON</div>
+    <div style="font-size:clamp(6px,1.3vw,8px);color:#a8acc4;letter-spacing:1px">NO TOURNAMENT RIGHT NOW &#xB7; PLAY FOR FUN</div>
+  </div>
   <button class="btn btn-gold" onclick="showLeaderboard()">&#x1F3C6; RANKINGS</button>
   <button class="btn btn-secondary" onclick="showShop()">&#x1F6D2; SHOP</button>
   <button class="btn btn-secondary" onclick="showChallenges()" style="border-color:var(--accent2);color:var(--accent2)">&#x1F3AF; CHALLENGES</button>
@@ -4916,6 +4929,7 @@ async function hydrateTournaments() {
     }
   } catch(e) { console.warn('hydrateTournaments failed:', e); }
   updateTournamentUI();
+  hydratePrizeClaims();
 }
 
 function getCountdownString(targetMs, fromMs) {
@@ -4961,8 +4975,111 @@ function updateSeasonLabel() {
   el.textContent = 'SEASON ' + season;
 }
 
+// tournament-pause:start — verbatim copy of lib/tournament-pause.js
+// tournamentsPaused(); tests/tournament-pause.test.js evaluates THIS copy and
+// runs the same cases against both. Telegram tournaments stopped after The
+// Autumn Arc; while every loaded tournament has ended the menu and the
+// tournament screen say the Flappy Bert app is coming soon. Data-driven — a
+// new tournament in tournaments.json switches the notice off by itself.
+function tournamentsPaused(list, nowMs) {
+  if (!Array.isArray(list) || list.length === 0) return false;
+  return list.every(function (t) {
+    if (t && t.status === 'ended') return true;
+    const endMs = Date.parse(t && (t.end_time || t.endTime));
+    return !Number.isNaN(endMs) && endMs <= nowMs;
+  });
+}
+// tournament-pause:end
+
+// ========== PRIZE CLAIM CODES ==========
+// Winners of an ended prize tournament get a unique claim code from the server
+// (POST /api/prize-claims — identity = signed Telegram initData, so a code is
+// only ever sent to the player it belongs to). The menu shows a CLAIM YOUR
+// PRIZE button and the tournament screen shows the code + how to claim. All
+// text comes from the server and is rendered with textContent only.
+let PRIZE_CLAIMS = [];
+// Asked once per game load, and once more if the season ends while the game is
+// open (the pause flips on) — not on every 5-minute tournament poll.
+let _claimsAskedWhilePaused = null;
+
+async function hydratePrizeClaims() {
+  const initData = getTelegramInitData();
+  if (!initData) return;
+  const pausedNow = tournamentsPaused(ALL_TOURNAMENTS, Date.now());
+  if (_claimsAskedWhilePaused !== null && (_claimsAskedWhilePaused || !pausedNow)) return;
+  try {
+    const res = await fetch((API_BASE || '') + '/api/prize-claims', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ init_data: initData }),
+    });
+    if (!res.ok) return; // not recorded as asked → the next poll tries again
+    const data = await res.json();
+    PRIZE_CLAIMS = Array.isArray(data.claims) ? data.claims : [];
+    _claimsAskedWhilePaused = pausedNow;
+  } catch (e) { console.warn('hydratePrizeClaims failed:', e); return; }
+  updateTournamentUI();
+  const overlay = document.getElementById('tournamentOverlay');
+  if (overlay && overlay.classList.contains('active')) renderPrizeClaimSection();
+}
+
+function _fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (e) { return false; }
+}
+
+function copyClaimCode(code, btn) {
+  const done = (ok) => {
+    btn.textContent = ok ? '✔ COPIED!' : 'PRESS AND HOLD THE CODE TO COPY';
+    setTimeout(() => { btn.textContent = 'COPY CODE'; }, 2500);
+  };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code).then(() => done(true), () => done(_fallbackCopy(code)));
+      return;
+    }
+  } catch (e) {}
+  done(_fallbackCopy(code));
+}
+
+function renderPrizeClaimSection() {
+  const section = document.getElementById('prizeClaimSection');
+  if (!section) return;
+  section.replaceChildren();
+  if (!PRIZE_CLAIMS.length) { section.style.display = 'none'; return; }
+  section.style.display = '';
+  PRIZE_CLAIMS.forEach(c => {
+    const card = _makeEl('div', { style: 'background:rgba(255,215,0,0.08);border:2px solid #ffd700;border-radius:8px;padding:12px;margin-bottom:8px;text-align:center' });
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(8px,1.9vw,11px);color:#ffd700;line-height:1.7', text: '\u{1F3C6} YOU FINISHED #' + c.rank + ' — $' + c.prize + ' PRIZE!' }));
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(6px,1.4vw,8px);color:#e8e8f0;margin-top:4px;line-height:1.7', text: String(c.tournament_name || '').toUpperCase() }));
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(6px,1.4vw,8px);color:#a8acc4;margin-top:12px;letter-spacing:1px', text: 'YOUR PRIZE CLAIM CODE' }));
+    card.appendChild(_makeEl('div', { cls: 'prize-claim-code', style: 'font-size:clamp(11px,3.4vw,16px);color:#ffffff;background:rgba(0,0,0,0.45);border:1px dashed #ffd700;border-radius:6px;padding:10px 6px;margin-top:6px;letter-spacing:1px;user-select:text;-webkit-user-select:text;white-space:nowrap', text: c.code }));
+    const copyBtn = _makeEl('button', { cls: 'btn btn-gold', style: 'margin-top:10px', text: 'COPY CODE' });
+    copyBtn.addEventListener('click', () => copyClaimCode(String(c.code), copyBtn));
+    card.appendChild(copyBtn);
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(7px,1.6vw,9px);color:#00e5ff;margin-top:10px;line-height:1.9', text: 'TO CLAIM, SEND THIS CODE IN A DM TO ' + c.xHandle + ' ON X.' }));
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(6px,1.4vw,8px);color:#e8e8f0;margin-top:6px;line-height:1.9', text: String(c.payoutNote || '').toUpperCase() }));
+    card.appendChild(_makeEl('div', { style: 'font-size:clamp(5px,1.2vw,7px);color:#7a7e9a;margin-top:6px;line-height:1.9', text: 'KEEP IT PRIVATE — THE CODE IS UNIQUE TO YOU. DO NOT POST IT PUBLICLY.' }));
+    section.appendChild(card);
+  });
+}
+
 function updateTournamentUI() {
   updateSeasonLabel();
+  const appSoonEl = document.getElementById('appSoonNote');
+  if (appSoonEl) appSoonEl.style.display = tournamentsPaused(ALL_TOURNAMENTS, Date.now()) ? '' : 'none';
+  const claimBtn = document.getElementById('prizeClaimBtn');
+  if (claimBtn) claimBtn.style.display = PRIZE_CLAIMS.length ? '' : 'none';
   const btn = document.getElementById('tournamentBtn');
   const statusEl = document.getElementById('tournamentStatus');
   if (!btn || !statusEl) return;
@@ -5041,6 +5158,10 @@ function renderTournamentSections() {
     .sort((a, b) => Date.parse(a.start_time) - Date.parse(b.start_time));
   const past = ALL_TOURNAMENTS.filter(t => t.status === 'ended' || (t.status === 'live' && expired(t)))
     .sort((a, b) => Date.parse(b.end_time) - Date.parse(a.end_time));
+
+  const pausedEl = document.getElementById('tournamentSectionPaused');
+  if (pausedEl) pausedEl.style.display = tournamentsPaused(ALL_TOURNAMENTS, Date.now()) ? '' : 'none';
+  renderPrizeClaimSection();
 
   renderLiveSection(live);
   renderUpcomingSection(upcoming);

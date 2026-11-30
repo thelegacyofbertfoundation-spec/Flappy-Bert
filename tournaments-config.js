@@ -2,6 +2,7 @@
 // from a JSON file. Pure module: no side effects, no DB access.
 
 const fs = require('node:fs');
+const { validatePrizeClaim } = require('./lib/prize-claim');
 
 const REQUIRED_FIELDS = ['id', 'name', 'sponsor', 'startTime', 'endTime'];
 
@@ -19,6 +20,11 @@ function validateTournament(obj) {
   }
   if (obj.prizes !== undefined) {
     if (!Array.isArray(obj.prizes) || obj.prizes.some((p) => typeof p !== 'number' || !Number.isFinite(p) || p < 0)) return false;
+  }
+  // Optional winner claim-code config (lib/prize-claim.js). Needs a prize ladder.
+  if (obj.prizeClaim !== undefined) {
+    if (!validatePrizeClaim(obj.prizeClaim)) return false;
+    if (!Array.isArray(obj.prizes) || obj.prizes.length === 0) return false;
   }
   if (obj.minRulesVersion !== undefined) {
     if (!Number.isInteger(obj.minRulesVersion) || obj.minRulesVersion < 1) return false;

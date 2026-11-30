@@ -37,6 +37,8 @@ const { effectiveResetSince } = require('./lib/tournament-reset');
 const { safeSend, throttleKey } = require('./lib/safe-send');
 const { rulesVerdict } = require('./lib/rules-gate');
 const { parseResetCommand } = require('./lib/reset-tournament-guard');
+const { tournamentsPaused, tournamentCaptionTail, welcomeCompetitionLine } = require('./lib/tournament-pause');
+const prizeClaim = require('./lib/prize-claim');
 
 // ── Crash safety (FIX 2) ────────────────────────────────────────────
 // node kills the process on an unhandled rejection; a single failed Telegram send
@@ -201,9 +203,14 @@ app.use((req, res, next) => (req.path === '/api/share' ? largeJson : smallJson)(
 
 // Simple rate limiter — per IP, 30 requests per minute
 const rateLimits = new Map();
-function rateLimit(limit = 30, windowMs = 60000) {
+// NOTE: the counter is ONE per IP shared by every route that omits `bucket` —
+// each route only applies its own ceiling to that shared count. Pass `bucket`
+// to give a route its own counter so it cannot eat into another route's budget
+// (the prize-claims read is fetched on every game load and must never push a
+// legitimate score submit into a 429).
+function rateLimit(limit = 30, windowMs = 60000, bucket = '') {
   return (req, res, next) => {
-    const key = req.ip;
+    const key = bucket ? bucket + ':' + req.ip : req.ip;
     const now = Date.now();
     // Bound the Map: evict the oldest key when at the ceiling (memory-DoS guard).
     if (rateLimits.size >= MAX_RATE_KEYS && !rateLimits.has(key)) {
@@ -227,7 +234,9 @@ setInterval(() => {
 }, 5 * 60 * 1000);
 
 // Seed tournaments from config file (idempotent — INSERT OR IGNORE on id)
-const TOURNAMENTS_CONFIG_PATH = path.join(__dirname, 'tournaments.json');
+// FLAPPY_TOURNAMENTS_FILE overrides the path for isolated local/e2e runs only
+// (same idea as FLAPPY_DATA_DIR in db.js); production never sets it.
+const TOURNAMENTS_CONFIG_PATH = process.env.FLAPPY_TOURNAMENTS_FILE || path.join(__dirname, 'tournaments.json');
 const seededTournaments = loadTournamentsFromFile(TOURNAMENTS_CONFIG_PATH);
 for (const t of seededTournaments) {
   db.createTournament(t.id, t.name, t.sponsor, t.startTime, t.endTime);
@@ -238,6 +247,9 @@ console.log(`Loaded ${seededTournaments.length} tournament(s) from config`);
 const tournamentConfigById = new Map(seededTournaments.map((t) => [t.id, t]));
 const tournamentSince = (id) => effectiveResetSince(tournamentConfigById.get(id)?.scoreResetAt, Date.now());
 const tournamentPrizes = (id) => tournamentConfigById.get(id)?.prizes || null;
+// Prize claim codes (lib/prize-claim): winners are read from the same board
+// query + reset boundary players see.
+const claimDeps = { db, since: tournamentSince };
 
 // One-time data cleanup: a prior deploy seeded a DUPLICATE April tournament
 // (`april-flapoff-2026`) alongside the canonical `april-fools-flapoff-2026` (the
@@ -303,7 +315,7 @@ bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
     'Tap to fly Bert through endless pipes, rack up combos, and earn coins. Climb the weekly leaderboard, complete daily challenges, and unlock skins in the shop.',
     '',
     '🏆 Weekly leaderboards — reset every Monday',
-    '🎁 Regular Flap to Earn competitions',
+    welcomeCompetitionLine(tournamentsPaused(db.getAllTournaments(), Date.now())),
     '🎯 Daily challenges & login streaks',
     '⭐ Score multipliers & custom skins',
     '',
@@ -410,6 +422,7 @@ bot.onText(/\/help/, (msg) => {
     '🏆 /leaderboard — Weekly top 50 card',
     '📊 /mystats — Your personal stats card',
     '🏟 /tournament — Tournament leaderboard',
+    '🎁 /claim — Your prize claim code (winners, private chat)',
     '📁 /history — Past weekly leaderboard CSVs',
     '❓ /help — This message',
     '',
@@ -617,9 +630,14 @@ bot.onText(/^\/tournament(?:\s+(.+))?$/, async (msg, match) => {
 
     const rank = db.getTournamentPlayerRank(chosen.id, msg.from.id, since);
     const rankText = rank ? `\n🏅 Your rank: #${rank}` : '';
+    // Ended prize tournament with claim codes: tell winners where their code is
+    // (never the code itself — this caption can land in a group chat).
+    const claimCfg = tournamentConfigById.get(chosen.id);
+    const claimLine = claimCfg ? prizeClaim.winnersCaptionLine(claimCfg, Date.now()) : '';
+    const winnersLine = claimLine ? escapeMarkdown(claimLine) + '\n\n' : '';
 
     await bot.sendPhoto(chatId, pngBuffer, {
-      caption: `🏟 *${escapeMarkdown(chosen.name)}*\nSponsored by ${escapeMarkdown(chosen.sponsor)}\n\n${statusText}${rankText}\n\nUse /play to compete!`,
+      caption: `🏟 *${escapeMarkdown(chosen.name)}*\nSponsored by ${escapeMarkdown(chosen.sponsor)}\n\n${statusText}${rankText}\n\n${winnersLine}${tournamentCaptionTail(tournamentsPaused(tournaments, Date.now()))}`,
       parse_mode: 'Markdown',
     }, {
       filename: 'tournament.png',
@@ -628,6 +646,41 @@ bot.onText(/^\/tournament(?:\s+(.+))?$/, async (msg, match) => {
   } catch (err) {
     console.error('Tournament card render failed:', err.message);
     safeSend(bot.sendMessage(chatId, '❌ Failed to generate tournament leaderboard.'), '/tournament error');
+  }
+});
+
+// ── /claim — a winner's prize claim code (PRIVATE chat only) ─────────
+// Identity = the Telegram-authenticated sender of a private chat. The code is
+// never posted into a group. Plain text (no parse_mode): names/handles may
+// carry Markdown control characters.
+bot.onText(prizeClaim.CLAIM_CMD_RE, (msg, match) => {
+  try {
+    if (prizeClaim.isForOtherBot(match && match[1], botUsername)) return; // "/claim@SomeOtherBot" in a group
+    // All gating (private chat only, banned, winner or not) lives in the lib.
+    const text = prizeClaim.claimCommandReply(msg, seededTournaments, Date.now(), claimDeps);
+    if (text) safeSend(bot.sendMessage(msg.chat.id, text), '/claim reply');
+  } catch (err) {
+    console.error('/claim error:', err.message);
+    safeSend(bot.sendMessage(msg.chat.id, '❌ Could not load your prize claim right now. Try again in a minute.'), '/claim error');
+  }
+});
+
+// ── /prizecodes [CODE] — Admin, PRIVATE chat only ───────────────────
+// No argument: every current prize place of every ended claim tournament with
+// its code (issued here if the winner has not fetched it yet). With a code:
+// who that code belongs to and whether they are still in a prize place — the
+// check to run when a code arrives on X.
+bot.onText(prizeClaim.PRIZECODES_CMD_RE, (msg, match) => {
+  try {
+    if (prizeClaim.isForOtherBot(match && match[1], botUsername)) return;
+    // All gating (admin only, private chat only) lives in the lib; null = stay silent.
+    const text = prizeClaim.adminCommandReply(msg, match && match[2], ADMIN_IDS, seededTournaments, Date.now(), claimDeps);
+    if (text) safeSend(bot.sendMessage(msg.chat.id, text), '/prizecodes reply');
+  } catch (err) {
+    console.error('/prizecodes error:', err.message);
+    if (msg.from && ADMIN_IDS.includes(msg.from.id) && msg.chat.type === 'private') {
+      safeSend(bot.sendMessage(msg.chat.id, '❌ Error: ' + err.message), '/prizecodes error');
+    }
   }
 });
 
@@ -950,6 +1003,25 @@ app.get('/api/tournaments', (req, res) => {
     return { ...t, status };
   });
   res.json({ tournaments });
+});
+
+// POST /api/prize-claims — the verified player's prize claim code(s)
+// Body: { init_data (required) }. Identity comes ONLY from the signed Telegram
+// initData; a code is returned to nobody but the player it belongs to. Empty
+// list for everyone who is not in a prize place of an ended claim tournament.
+app.post('/api/prize-claims', rateLimit(20, 60000, 'prize-claims'), (req, res) => {
+  try {
+    const verified = requireVerifiedUser(req, res);
+    if (!verified) return;
+    res.set('Cache-Control', 'no-store');
+    if (db.isBanned(verified.id)) return res.json({ claims: [] });
+    const claims = prizeClaim.claimsForPlayer(seededTournaments, Date.now(), verified.id, claimDeps);
+    if (claims.length) console.log(`🎁 prize-claims: ${verified.id} → ${claims.map(c => `${c.tournament_id}#${c.rank}`).join(',')}`);
+    res.json({ claims });
+  } catch (err) {
+    console.error('API prize-claims error:', err.message);
+    res.status(500).json({ error: 'Server error' });
+  }
 });
 
 // GET /api/tournaments/featured — Returns the single featured tournament

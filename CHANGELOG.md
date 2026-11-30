@@ -1,5 +1,25 @@
 # Flappy Bert Changelog
 
+## 2026-12-01 — Tournaments paused: Flappy Bert app coming soon
+
+- The Autumn Arc (Season 5) ended at 00:00 UTC on 1 December. No new Telegram
+  tournament starts; the next season moves to the Flappy Bert app.
+- Menu and tournament screen now say "Flappy Bert app coming soon — no
+  tournament right now, play for fun" once every tournament has ended. The
+  Autumn Arc "final results" button and all past boards remain.
+- Bot: `/tournament` no longer says "Use /play to compete!" when nothing is
+  running, and the `/start` welcome no longer promises regular competitions.
+- Autumn Arc winners (top 5) get a unique prize claim code. A "Claim your
+  prize" button appears on their menu; the card shows the code, a copy button,
+  and tells them to send the code in a DM to @bertcoincto on X. Prizes are paid out
+  within the first few weeks of December. `/claim` in a private chat with the
+  bot gives the same code. Nobody else can see a winner's code.
+- Admin: `/prizecodes` lists the winners with their codes; `/prizecodes <CODE>`
+  checks a code that arrived on X.
+- Free play, weekly rankings, shop, challenges and streaks are unchanged.
+- The notice is driven by tournament data, so scheduling a tournament again
+  removes it without a code change.
+
 ## 2026-09-04 — Canonical high-resolution Bert flight loop
 
 - Replaced the undersized five-frame pixel Bert with an eight-frame, 256×256
