@@ -227,6 +227,22 @@ test('auditReport: only the top AUDIT_TOP_N of the board are exported', () => {
   assert.equal(ids.size, ra.AUDIT_TOP_N);
 });
 
+test('parseAuditArg: a bare number is a place count (1..50); anything else is a tournament id', () => {
+  assert.deepEqual(ra.parseAuditArg(undefined), { id: undefined, topN: 10 });
+  assert.deepEqual(ra.parseAuditArg('25'), { id: undefined, topN: 25 });
+  assert.deepEqual(ra.parseAuditArg('0'), { id: undefined, topN: 1 });
+  assert.deepEqual(ra.parseAuditArg('999'), { id: undefined, topN: 50 });
+  assert.deepEqual(ra.parseAuditArg('autumn-arc-2026'), { id: 'autumn-arc-2026', topN: 10 });
+  assert.deepEqual(ra.parseAuditArg('2026cup'), { id: '2026cup', topN: 10 });
+});
+
+test('auditReport: "/audit 14" exports the top 14 of the latest ended tournament', () => {
+  const r = ra.auditReport(db.getAllTournaments(), '14', NOW, deps);
+  assert.equal(r.filename, 'run-audit-cup.csv');
+  const ids = new Set(r.csv.trim().split('\n').slice(1).map((l) => l.split(',')[1]));
+  assert.equal(ids.size, 14);
+});
+
 // ── wiring ──────────────────────────────────────────────────────
 test('bot.js: /audit asks the gate before it reads anything, and never uses parse_mode', () => {
   const src = fs.readFileSync(path.join(ROOT, 'bot.js'), 'utf8');
