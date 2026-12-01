@@ -386,6 +386,18 @@ function findPrizeClaimByCode(code) {
   return db.prepare('SELECT tournament_id, telegram_id, code, created_at FROM prize_claim_codes WHERE code = ? COLLATE NOCASE').get(String(code || '').trim()) || null;
 }
 
+// Admin run audit (lib/run-audit): every stored run of one player, both boards.
+function getPlayerRuns(telegramId) {
+  return db.prepare(`
+    SELECT 'weekly' AS board, score, level, coins_earned, played_at
+      FROM scores WHERE telegram_id = ?
+    UNION ALL
+    SELECT tournament_id AS board, score, level, coins_earned, played_at
+      FROM tournament_scores WHERE telegram_id = ?
+    ORDER BY played_at ASC, board ASC
+  `).all(telegramId, telegramId);
+}
+
 function isBanned(telegramId) {
   return !!db.prepare('SELECT 1 FROM banned_players WHERE telegram_id = ?').get(telegramId);
 }
@@ -496,6 +508,7 @@ module.exports = {
   getPrizeClaimCode,
   createPrizeClaimCode,
   findPrizeClaimByCode,
+  getPlayerRuns,
   updatePlayerBadges,
   archiveWeek,
   getArchiveList,

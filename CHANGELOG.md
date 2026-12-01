@@ -1,5 +1,15 @@
 # Flappy Bert Changelog
 
+## 2026-12-01 — Admin run audit (`/audit`)
+
+- New admin-only bot command `/audit [tournament-id]` (private chat only): for
+  the top 10 of the most recently ended tournament it sends a summary and a CSV
+  of every stored run, with the time since the same account's previous submit
+  and the fastest time the game could physically produce that score. A submit
+  under that floor is flagged `IMPOSSIBLE`. Read-only; nothing changes for
+  players. Added after six scores of 491-500 landed in the final three hours of
+  The Autumn Arc.
+
 ## 2026-12-01 — Tournaments paused: Flappy Bert app coming soon
 
 - The Autumn Arc (Season 5) ended at 00:00 UTC on 1 December. No new Telegram

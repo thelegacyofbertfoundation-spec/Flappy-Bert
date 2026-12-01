@@ -39,6 +39,7 @@ const { rulesVerdict } = require('./lib/rules-gate');
 const { parseResetCommand } = require('./lib/reset-tournament-guard');
 const { tournamentsPaused, tournamentCaptionTail, welcomeCompetitionLine } = require('./lib/tournament-pause');
 const prizeClaim = require('./lib/prize-claim');
+const runAudit = require('./lib/run-audit');
 
 // ── Crash safety (FIX 2) ────────────────────────────────────────────
 // node kills the process on an unhandled rejection; a single failed Telegram send
@@ -680,6 +681,32 @@ bot.onText(prizeClaim.PRIZECODES_CMD_RE, (msg, match) => {
     console.error('/prizecodes error:', err.message);
     if (msg.from && ADMIN_IDS.includes(msg.from.id) && msg.chat.type === 'private') {
       safeSend(bot.sendMessage(msg.chat.id, '❌ Error: ' + err.message), '/prizecodes error');
+    }
+  }
+});
+
+// ── /audit [tournament-id] — Admin, PRIVATE chat only ───────────────
+// Evidence export for suspected cheating: every stored run of the top 10 of
+// the named (default: most recently ended) tournament, with the gap since the
+// same account's previous submit and the physical floor for that score.
+// Read-only. All gating + analysis lives in lib/run-audit.
+bot.onText(runAudit.AUDIT_CMD_RE, async (msg, match) => {
+  try {
+    if (prizeClaim.isForOtherBot(match && match[1], botUsername)) return;
+    const gate = runAudit.auditGate(msg, ADMIN_IDS);
+    if (gate === 'silent') return;
+    if (gate === 'group') { safeSend(bot.sendMessage(msg.chat.id, runAudit.AUDIT_GROUP_TEXT), '/audit group'); return; }
+    const report = runAudit.auditReport(db.getAllTournaments(), match && match[2], Date.now(), claimDeps);
+    if (!report) { safeSend(bot.sendMessage(msg.chat.id, '❌ No such tournament (or none has ended yet).'), '/audit none'); return; }
+    await safeSend(bot.sendMessage(msg.chat.id, report.text), '/audit summary');
+    await safeSend(bot.sendDocument(msg.chat.id, Buffer.from(report.csv, 'utf8'), {}, {
+      filename: report.filename,
+      contentType: 'text/csv',
+    }), '/audit document');
+  } catch (err) {
+    console.error('/audit error:', err.message);
+    if (runAudit.auditGate(msg, ADMIN_IDS) === 'ok') {
+      safeSend(bot.sendMessage(msg.chat.id, '❌ Error: ' + err.message), '/audit error');
     }
   }
 });
