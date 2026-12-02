@@ -136,29 +136,55 @@ async function main() {
   };
   const targets = { yo: 34, long: 24, carl: 16, md: 8 };
   const scores = {};
+  // So that a command reading the WRONG board is caught, the three boards differ: "Old Timer" plays a
+  // global run, then the clock moves 8 days (a later ISO week): he is on the all-time board (and on the
+  // tournament, which was active) but not on this week's; "Cup Only" plays only the tournament.
+  const OLD = { id: 7009, firstName: 'Old Timer' };
+  const CUP = { id: 7010, firstName: 'Cup Only' };
+  const oldScore = await play(await signIn(OLD), 'global', 40);
+  t += 8 * 86400_000;
   for (const [k, u] of Object.entries(P)) {
     const token = await signIn(u);
     scores[k] = { global: await play(token, 'global', targets[k]), ww: await play(token, 'winter-wonderland-2026', targets[k] - 2) };
   }
-  console.log('verified runs:', JSON.stringify(scores));
-  const expectedGlobal = Object.entries(P).map(([k, u]) => [u.firstName, scores[k].global]).sort((a, b) => b[1] - a[1]);
+  const cupScore = await play(await signIn(CUP), 'winter-wonderland-2026', 18);
+  console.log('verified runs:', JSON.stringify({ ...scores, oldTimer: oldScore, cupOnly: cupScore }));
+  const byScore = (a, b) => b[1] - a[1];
+  const expectedGlobal = Object.entries(P).map(([k, u]) => [u.firstName, scores[k].global]).sort(byScore);
+  const expectedAllTime = [[OLD.firstName, oldScore], ...expectedGlobal].sort(byScore);
   // A global run during an active tournament also counts on that tournament (server/index.mjs, /api/score
   // passes the active tournament's window), so a player's tournament best is the better of both runs.
   const wwBest = (k) => Math.max(scores[k].global, scores[k].ww);
-  const expectedWW = Object.entries(P).map(([k, u]) => [u.firstName, wwBest(k)]).sort((a, b) => b[1] - a[1]);
+  const expectedWW = [...Object.entries(P).map(([k, u]) => [u.firstName, wwBest(k)]), [OLD.firstName, oldScore], [CUP.firstName, cupScore]].sort(byScore);
 
   // ── the bot, in new-game mode, pointed at this server
   const pngDir = PNG_DIR || fs.mkdtempSync(path.join(os.tmpdir(), 'flappy-newgame-png-'));
   fs.mkdirSync(pngDir, { recursive: true });
-  const bot = await startBot({ NEW_GAME_API_URL: base, NEW_GAME_ADMIN_TOKEN: ADMIN_TOKEN, CLASSIC_WEBAPP_URL: 'https://bot.example.test/game' }, { pngDir });
+  // The bot caches reads for 30 s; phases that change the server under it start a fresh bot.
+  const botEnv = { NEW_GAME_API_URL: base, NEW_GAME_ADMIN_TOKEN: ADMIN_TOKEN, CLASSIC_WEBAPP_URL: 'https://bot.example.test/game' };
+  let botNo = 0;
+  const allBots = [];
+  const freshBot = async () => {
+    const dir = path.join(pngDir, `bot${++botNo}`);
+    fs.mkdirSync(dir, { recursive: true });
+    const b = await startBot(botEnv, { pngDir: dir });
+    allBots.push(b);
+    return b;
+  };
+  let bot = await freshBot();
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
   const as = (u) => ({ from: { id: u.id, first_name: u.firstName } });
   const cardNames = (entries) => entries.map(e => [e.first_name, e.best_score]);
   const fit = (rows, max) => rows.map(([n, s]) => [ng.fitName(n, max), s]);
   const saved = [];
 
   try {
-    await check('public weekly board = the verified runs, best first', async () => {
+    await check('public boards = the verified runs, best first; weekly, all-time and tournament all differ', async () => {
       assert.deepEqual(await publicBoard('/api/leaderboard?scope=weekly'), expectedGlobal);
+      assert.deepEqual(await publicBoard('/api/leaderboard?scope=alltime'), expectedAllTime);
+      assert.deepEqual(await publicBoard('/api/tournament/winter-wonderland-2026'), expectedWW);
+      const k = (rows) => JSON.stringify(rows);
+      assert.ok(k(expectedGlobal) !== k(expectedAllTime) && k(expectedGlobal) !== k(expectedWW) && k(expectedAllTime) !== k(expectedWW));
     });
 
     await check('/leaderboard: card rows = the server\'s weekly board (names, scores, order), caller highlighted, plain caption', async () => {
@@ -181,7 +207,7 @@ async function main() {
       assert.equal(opts.name, featured.name);
       assert.equal(opts.sponsor, featured.sponsor);
       assert.deepEqual(opts.prizes, featured.prizes);
-      assert.match(opts.status, /LIVE — Ends in 89d/);
+      assert.match(opts.status, /LIVE — Ends in 89d/); // the bot's own (real) clock; the server's fake clock moved 8 days
       assert.deepEqual(entries.map(e => e.best_score), expectedWW.map(x => x[1]));
       assert.deepEqual(cardNames(entries), expectedWW.map(([n, s], i) => [ng.fitName(n, (i < 5 ? 14 : 18) - (n === NAME24 ? 2 : 0)), s]));
       assert.equal(opts.scoreOnly, true);
@@ -196,9 +222,11 @@ async function main() {
       assert.equal(player.first_name, 'Ёжик Бертович');
       const cells = Object.fromEntries(opts.cells.map(c => [c.label, c.value]));
       const wr = expectedGlobal.findIndex(x => x[0] === P.yo.firstName) + 1;
+      const ar = expectedAllTime.findIndex(x => x[0] === P.yo.firstName) + 1;
       const tr = expectedWW.findIndex(x => x[0] === P.yo.firstName) + 1;
+      assert.notEqual(wr, ar, 'weekly and all-time ranks differ (Old Timer)');
       assert.deepEqual(cells, {
-        'WEEKLY BEST': scores.yo.global, 'WEEKLY RANK': `#${wr}`, 'ALL-TIME BEST': scores.yo.global, 'ALL-TIME RANK': `#${wr}`,
+        'WEEKLY BEST': scores.yo.global, 'WEEKLY RANK': `#${wr}`, 'ALL-TIME BEST': scores.yo.global, 'ALL-TIME RANK': `#${ar}`,
         'TOURNAMENT BEST': wwBest('yo'), 'TOURNAMENT RANK': `#${tr}`,
       });
       assert.match(r.sent[0].caption, new RegExp(`^📊 Stats for Ёжик Бертович\\n🏅 Weekly Rank: #${wr}`));
@@ -223,7 +251,7 @@ async function main() {
 
     await check('/ban: banned on the new server too; the player disappears from what the bot shows; /unban brings them back', async () => {
       const ban = await bot.send(`/ban ${P.long.id}`, { from: ADMIN });
-      assert.match(ban.sent[0].text, /\nbanned in classic: yes .*\nbanned in new game: yes$/);
+      assert.match(ban.sent[0].text, /\nbanned in classic: yes .*\nbanned in new game: yes\n⚠️ This also removed their classic scores, incl\. The Autumn Arc/);
       const player = await request(`/api/admin/player?telegramId=${P.long.id}`, { method: 'GET', token: ADMIN_TOKEN });
       assert.ok(player.json.ban, 'server has the ban');
       const lb = await bot.send('/leaderboard', as(P.carl));
@@ -231,6 +259,7 @@ async function main() {
       assert.equal(lb.renders[0].args[0].length, 3);
       const tn = await bot.send('/tournament', as(P.carl));
       assert.ok(!tn.renders[0].args[0].some(e => e.telegram_id === P.long.id), 'gone from /tournament');
+      await sleep(5100); // the per-user /mystats cooldown since the 24-code-point check
       const ms = await bot.send('/mystats', as(P.long));
       assert.deepEqual(ms.sent.map(s => s.text), [ng.MYSTATS_BANNED_TEXT]);
       const unban = await bot.send(`/unban ${P.long.id}`, { from: ADMIN });
@@ -245,7 +274,7 @@ async function main() {
       assert.match(r.sent[0].text, /^🗑 \/removescores 7003\nnew game: removed from the global board, this week AND all-time \(1 score row\(s\), 1 all-time best row\(s\)\)/);
       const lb = await bot.send('/leaderboard', as(P.yo));
       assert.deepEqual(cardNames(lb.renders[0].args[0]), fit(expectedGlobal.filter(x => x[0] !== 'Carl'), 18));
-      assert.ok(!(await publicBoard('/api/leaderboard?scope=alltime')).some(x => x[0] === 'Carl'), 'gone from all-time too');
+      assert.deepEqual(await publicBoard('/api/leaderboard?scope=alltime'), expectedAllTime.filter(x => x[0] !== 'Carl'), 'gone from all-time too, others unchanged');
       assert.deepEqual(await publicBoard(`/api/tournament/winter-wonderland-2026`), before, 'tournament board untouched');
       const missing = await bot.send('/removescores 31337', { from: ADMIN });
       assert.match(missing.sent[0].text, /no player with that Telegram id/);
@@ -261,6 +290,8 @@ async function main() {
 
     await check('a prize-free featured tournament (Tester Round): no "$", no sponsor on card or caption or welcome', async () => {
       fs.writeFileSync(tournamentsPath, JSON.stringify(tournamentsJson(t, 'tester')));
+      await bot.close();
+      bot = await freshBot(); // the old bot would serve the cached featured tournament for up to 30 s
       const tok = await signIn(P.yo);
       await play(tok, 'tester-round-2026-12', 10);
       const r = await bot.send('/tournament', as(P.yo));
@@ -276,19 +307,21 @@ async function main() {
     });
 
     await check('the admin token never appears in anything the bot printed or sent', async () => {
-      assert.ok(!bot.output().includes(ADMIN_TOKEN));
+      for (const b of allBots) assert.ok(!b.output().includes(ADMIN_TOKEN));
     });
 
     await check('new server stopped: /leaderboard, /tournament, /mystats → the short unavailable reply, nothing rendered, bot alive', async () => {
       await app.shutdown({ graceMs: 100 });
       app.server.closeAllConnections?.();
+      await bot.close();
+      bot = await freshBot(); // nothing cached: every read must go upstream and fail
       for (const cmd of ['/leaderboard', '/tournament', '/mystats']) {
         const r = await bot.send(cmd, as(P.yo));
         assert.deepEqual(r.sent.map(s => s.text), [ng.UNAVAILABLE_TEXT], cmd);
         assert.deepEqual(r.renders, [], cmd);
       }
       const ban = await bot.send(`/ban ${P.md.id}`, { from: ADMIN });
-      assert.match(ban.sent[0].text, /banned in new game: FAILED \(unreachable\)$/);
+      assert.match(ban.sent[0].text, /banned in new game: FAILED \(unreachable\)\n⚠️/);
       assert.equal(bot.exited(), null);
     });
   } finally {
