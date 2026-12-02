@@ -160,8 +160,10 @@ function renderLeaderboardCard(entries, options = {}) {
   ctx.fillText('PLAYER', PAD + 80, colY);
   ctx.textAlign = 'right';
   ctx.fillText('SCORE', WIDTH - PAD - 120, colY);
-  ctx.fillText('LEVEL', WIDTH - PAD - 40, colY);
-  ctx.fillText('GAMES', WIDTH - PAD, colY);
+  if (!options.scoreOnly) {
+    ctx.fillText('LEVEL', WIDTH - PAD - 40, colY);
+    ctx.fillText('GAMES', WIDTH - PAD, colY);
+  }
 
   // ── Rows ──────────────────────────────────────────────────────────
   const startY = HEADER_H + 20;
@@ -271,14 +273,15 @@ function renderLeaderboardCard(entries, options = {}) {
     ctx.fillStyle = scoreColour;
     ctx.fillText(String(entry.best_score), WIDTH - PAD - 120, rowCenterY);
 
-    // ── Level ──
-    ctx.font = '12px sans-serif';
-    ctx.fillStyle = C.success;
-    ctx.fillText(`${entry.max_level || 1}`, WIDTH - PAD - 46, rowCenterY);
+    // ── Level / games played (left out with options.scoreOnly: the new game's boards have neither) ──
+    if (!options.scoreOnly) {
+      ctx.font = '12px sans-serif';
+      ctx.fillStyle = C.success;
+      ctx.fillText(`${entry.max_level || 1}`, WIDTH - PAD - 46, rowCenterY);
 
-    // ── Games played ──
-    ctx.fillStyle = C.textDim;
-    ctx.fillText(`${entry.games_played || 0}`, WIDTH - PAD - 4, rowCenterY);
+      ctx.fillStyle = C.textDim;
+      ctx.fillText(`${entry.games_played || 0}`, WIDTH - PAD - 4, rowCenterY);
+    }
   }
 
   // ── Empty state ───────────────────────────────────────────────────
@@ -425,8 +428,10 @@ function renderPlayerCard(playerData, statsData, rank, options = {}) {
   ctx.lineWidth = 2;
   ctx.stroke();
 
-  // Stats grid
-  const stats = [
+  // Stats grid (options.cells replaces it: [{ label, value }], the new game's own numbers)
+  const stats = Array.isArray(options.cells) ? options.cells.map((c, i) => ({
+    label: String(c.label), value: c.value, colour: [C.accent2, C.accent, C.gold, C.accent3, C.success, C.accent2][i % 6],
+  })) : [
     { label: 'WEEKLY BEST',    value: statsData.best_score || 0,           colour: C.accent2 },
     { label: 'WEEKLY RANK',    value: rank ? `#${rank}` : '—',            colour: C.accent  },
     { label: 'GAMES PLAYED',   value: statsData.games_played || 0,         colour: C.accent3 },
@@ -672,8 +677,10 @@ function renderTournamentCard(entries, options = {}) {
   ctx.fillText('PLAYER', PAD + 80, colY);
   ctx.textAlign = 'right';
   ctx.fillText('SCORE', WIDTH - PAD - 120, colY);
-  ctx.fillText('LEVEL', WIDTH - PAD - 50, colY);
-  ctx.fillText('GAMES', WIDTH - PAD - 4, colY);
+  if (!options.scoreOnly) {
+    ctx.fillText('LEVEL', WIDTH - PAD - 50, colY);
+    ctx.fillText('GAMES', WIDTH - PAD - 4, colY);
+  }
 
   // Rows
   const startY = HEADER_H + 32;
@@ -761,14 +768,15 @@ function renderTournamentCard(entries, options = {}) {
       ctx.fillStyle = rank <= 3 ? C.gold : C.accent2;
       ctx.fillText(String(entry.best_score), WIDTH - PAD - 120, rowCenterY);
 
-      // Level
-      ctx.font = '12px sans-serif';
-      ctx.fillStyle = C.success;
-      ctx.fillText(String(entry.max_level || 1), WIDTH - PAD - 54, rowCenterY);
+      // Level / Games (left out with options.scoreOnly)
+      if (!options.scoreOnly) {
+        ctx.font = '12px sans-serif';
+        ctx.fillStyle = C.success;
+        ctx.fillText(String(entry.max_level || 1), WIDTH - PAD - 54, rowCenterY);
 
-      // Games
-      ctx.fillStyle = C.accent3;
-      ctx.fillText(String(entry.games_played || 0), WIDTH - PAD - 8, rowCenterY);
+        ctx.fillStyle = C.accent3;
+        ctx.fillText(String(entry.games_played || 0), WIDTH - PAD - 8, rowCenterY);
+      }
     }
   }
 
