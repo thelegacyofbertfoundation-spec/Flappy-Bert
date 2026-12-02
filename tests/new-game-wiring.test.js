@@ -20,6 +20,12 @@ const BOARD = [
   { rank: 1, score: 120, name: 'Ёжик', telegramId: 7001, rawFirstName: 'RAW1' },
   { rank: 2, score: 80, name: 'Carl', telegramId: 7003, rawFirstName: 'RAW2' },
 ];
+// Different rows per board/scope, so a command reading the wrong board is caught.
+const BOARDS = {
+  'global:weekly': BOARD,
+  'global:alltime': [{ rank: 1, score: 400, name: 'Old Timer', telegramId: 7009 }, ...BOARD.map((r, i) => ({ ...r, rank: i + 2 }))],
+  [`${WW.id}:alltime`]: [{ rank: 1, score: 95, name: 'Cup Only', telegramId: 7010 }, { rank: 2, score: 70, name: 'Carl', telegramId: 7003 }],
+};
 
 async function newServer() {
   const seen = [];
@@ -34,7 +40,7 @@ async function newServer() {
       const send = (status, json) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(json)); };
       if (url.pathname.startsWith('/api/admin/') && req.headers.authorization !== 'Bearer ' + TOKEN) return send(404, { ok: false, error: 'not_found' });
       switch (url.pathname) {
-        case '/api/admin/board': return send(200, { ok: true, entries: BOARD });
+        case '/api/admin/board': return send(200, { ok: true, entries: BOARDS[`${url.searchParams.get('board')}:${url.searchParams.get('scope')}`] || [] });
         case '/api/tournaments/featured': return send(200, { ok: true, tournament: WW, entries: [] });
         case '/api/admin/player': return send(200, { ok: true, telegramId: Number(url.searchParams.get('telegramId')), ban: null, player: { name: 'Carl', rawFirstName: 'RAW2' }, boards: [] });
         case '/api/admin/ban': return send(200, { ok: true, telegramId: JSON.parse(body).telegramId, banned: true, already: false });
@@ -109,7 +115,7 @@ test('mode ON: /leaderboard, /tournament, /mystats, /start, /help from the new s
     assert.equal(lb.sent[0].parse_mode, null);
     assert.ok(lb.sent[0].png);
     const [entries, opts] = lb.renders[0].args;
-    assert.deepEqual(entries.map(e => [e.first_name, e.best_score, e.telegram_id]), [['Ёжик', 120, 7001], ['Carl', 80, 7003]]);
+    assert.deepEqual(entries.map(e => [e.first_name, e.best_score, e.telegram_id]), [['Ёжик', 120, 7001], ['Carl', 80, 7003]], 'the WEEKLY board (not all-time)');
     assert.equal(opts.scoreOnly, true);
     assert.equal(opts.highlightId, 7003);
 
@@ -117,6 +123,7 @@ test('mode ON: /leaderboard, /tournament, /mystats, /start, /help from the new s
     assert.equal(tn.renders[0].args[1].name, 'Winter Wonderland');
     assert.deepEqual(tn.renders[0].args[1].prizes, [100, 60, 40, 30, 20]);
     assert.match(tn.sent[0].caption, /^🏟 Winter Wonderland\nSponsored by Radmoors Socks/);
+    assert.deepEqual(tn.renders[0].args[0].map(e => [e.first_name, e.best_score]), [['Cup Only', 95], ['Carl', 70]], 'the TOURNAMENT board');
     assert.match(tn.sent[0].caption, /Your rank: #2/);
     assert.equal(tn.sent[0].parse_mode, null);
 
@@ -164,7 +171,8 @@ test('mode ON: /ban and /unban update the old DB AND the new server; /removescor
     await bot.send('/start', { from: { id: 4321, first_name: 'Cheater' } }); // makes a classic player row
     assert.deepEqual((await bot.send('/ban 4321', { from: PLAYER })).sent, [], 'non-admin: silent');
     const ban = await bot.send('/ban 4321', { from: ADMIN });
-    assert.equal(ban.sent[0].text, '🚫 /ban 4321 (Cheater)\nbanned in classic: yes (all classic scores removed, future submissions blocked)\nbanned in new game: yes');
+    assert.equal(ban.sent[0].text, '🚫 /ban 4321 (Cheater)\nbanned in classic: yes (all classic scores removed, future submissions blocked)\nbanned in new game: yes\n'
+      + '⚠️ This also removed their classic scores, incl. The Autumn Arc, which has open prize claims: check /prizecodes.');
     assert.equal(ban.sent[0].parse_mode, null);
     const dbFile = path.join(bot.dataDir, 'flappy_bert.db');
     const ro = new Database(dbFile, { readonly: true, fileMustExist: true });
@@ -185,7 +193,7 @@ test('mode ON: /ban and /unban update the old DB AND the new server; /removescor
     ]);
     s.setDown(true);
     const ban2 = await bot.send('/ban 4321', { from: ADMIN });
-    assert.match(ban2.sent[0].text, /banned in classic: yes .*\nbanned in new game: FAILED \(http_503\)$/);
+    assert.match(ban2.sent[0].text, /banned in classic: yes .*\nbanned in new game: FAILED \(http_503\)\n⚠️ This also removed/);
   } finally { await bot.close(); await s.close(); }
 });
 
@@ -218,4 +226,130 @@ test('mode ON without CLASSIC_WEBAPP_URL: /classic says it is not configured', a
     assert.equal(r.sent[0].text, ng.CLASSIC_NOT_CONFIGURED_TEXT);
     assert.equal(r.sent[0].reply_markup, null);
   } finally { await bot.close(); }
+});
+
+// ══ Fix round after the independent review (2026-12-02) ═════════════
+const GROUP = { id: -100777, type: 'supergroup' };
+const classicBanned = (dataDir, id) => {
+  const ro = new Database(path.join(dataDir, 'flappy_bert.db'), { readonly: true, fileMustExist: true });
+  try { return Boolean(ro.prepare('SELECT 1 FROM banned_players WHERE telegram_id = ?').get(id)); } finally { ro.close(); }
+};
+
+test('F2/M1/M25: malformed, foreign or non-admin admin commands change nothing anywhere', async () => {
+  const s = await newServer();
+  const bot = await startBot({ NEW_GAME_API_URL: s.origin, NEW_GAME_ADMIN_TOKEN: TOKEN, CLASSIC_WEBAPP_URL: 'https://bot.example.test/game' });
+  try {
+    const usage = (cmd) => `⚠️ Usage: /${cmd} <telegram_id>`;
+    const cases = [
+      ['/ban', ADMIN, null, [usage('ban')]],
+      ['/unban', ADMIN, null, [usage('unban')]],
+      ['/removescores', ADMIN, null, [usage('removescores')]],
+      ['/removescores 12abc', ADMIN, null, [usage('removescores')]],
+      ['/ban 4444 now', ADMIN, null, [usage('ban')]],
+      ['please /ban 4444 now', ADMIN, GROUP, [usage('ban')]],
+      ['/ban 99999999999999999999', ADMIN, null, [usage('ban')]],
+      ['/removescores 99999999999999999999', ADMIN, null, [usage('removescores')]],
+      ['/ban@OtherBot 4444', ADMIN, GROUP, []],
+      ['/removescores@OtherBot 4444', ADMIN, GROUP, []],
+      ['/removescores 4444', PLAYER, null, []],
+      ['/removescores 4444', PLAYER, GROUP, []],
+      ['/ban 4444', PLAYER, GROUP, []],
+      ['/unban 4444', PLAYER, null, []],
+    ];
+    for (const [text, from, chat, want] of cases) {
+      const r = await bot.send(text, { from, chat });
+      assert.deepEqual(r.sent.map(x => x.text), want, text);
+    }
+    assert.deepEqual(s.seen, [], 'the new server got nothing');
+    assert.equal(classicBanned(bot.dataDir, 4444), false, 'the old DB got nothing');
+    const ok = await bot.send('/ban@FlappyHarnessBot 0004444', { from: ADMIN, chat: GROUP });
+    assert.match(ok.sent[0].text, /^🚫 \/ban 4444/);
+    assert.deepEqual(s.seen.map(r => r.body), [{ telegramId: 4444, reason: 'banned by admin (bot)' }]);
+  } finally { await bot.close(); await s.close(); }
+});
+
+test('F6: audit log lines for new-mode admin actions (never the token); /ban warns while classic prize claims are open', async () => {
+  const s = await newServer();
+  const bot = await startBot({ NEW_GAME_API_URL: s.origin, NEW_GAME_ADMIN_TOKEN: TOKEN });
+  try {
+    const ban = await bot.send('/ban 4321', { from: ADMIN });
+    // The Autumn Arc (tournaments.json, prizeClaim) ended 2026-12-01: its claims are open now.
+    assert.match(ban.sent[0].text, /\n⚠️ This also removed their classic scores, incl\. The Autumn Arc, which has open prize claims: check \/prizecodes\.$/);
+    await bot.send('/unban 4321', { from: ADMIN });
+    await bot.send('/removescores 4321', { from: ADMIN });
+    s.setDown(true);
+    await bot.send('/ban 4322', { from: ADMIN });
+    const out = bot.output();
+    assert.match(out, /🚫 Admin 900 banned player 4321 \(classic: ok, new game: ok\)/);
+    assert.match(out, /✅ Admin 900 unbanned player 4321 \(classic: ok, new game: ok\)/);
+    assert.match(out, /🗑 Admin 900 removed new-game global scores of player 4321 \(new game: ok, 1 score row\(s\)\)/);
+    assert.match(out, /🚫 Admin 900 banned player 4322 \(classic: ok, new game: FAILED http_503\)/);
+    assert.ok(!out.includes(TOKEN));
+  } finally { await bot.close(); await s.close(); }
+});
+
+test('F5/M15: /classic — anchored, text-only outside a private chat, /classic@OtherBot ignored', async () => {
+  const bot = await startBot({ NEW_GAME_API_URL: 'http://127.0.0.1:9', NEW_GAME_ADMIN_TOKEN: TOKEN, CLASSIC_WEBAPP_URL: 'https://bot.example.test/game' });
+  try {
+    for (const t of ['/classicfoo', '/classical', 'hi /classic', '/classic@OtherBot']) {
+      assert.deepEqual((await bot.send(t, { from: PLAYER, chat: GROUP })).sent, [], t);
+    }
+    const g = await bot.send('/classic', { from: PLAYER, chat: GROUP });
+    assert.deepEqual(g.sent.map(x => [x.text, x.reply_markup]), [[ng.CLASSIC_GROUP_TEXT, null]]);
+    const p = await bot.send('/classic@FlappyHarnessBot', { from: PLAYER });
+    assert.equal(p.sent[0].reply_markup.inline_keyboard[0][0].web_app.url, 'https://bot.example.test/game');
+  } finally { await bot.close(); }
+});
+
+test('M20: /mystats in a group asks for the SENDER, not the chat', async () => {
+  const s = await newServer();
+  const bot = await startBot({ NEW_GAME_API_URL: s.origin, NEW_GAME_ADMIN_TOKEN: TOKEN });
+  try {
+    await bot.send('/mystats', { from: PLAYER, chat: GROUP });
+    assert.deepEqual(s.seen.filter(r => r.path === '/api/admin/player').map(r => r.query.telegramId), ['7003']);
+  } finally { await bot.close(); await s.close(); }
+});
+
+test('F6: new mode — past /tournament ends with the new-mode line; invalid CLASSIC_WEBAPP_URL = not configured (+ one log line); welcome is cleaned', async () => {
+  const s = await newServer();
+  const bot = await startBot({ NEW_GAME_API_URL: s.origin, NEW_GAME_ADMIN_TOKEN: TOKEN, CLASSIC_WEBAPP_URL: 'http://bot.example.test/game' });
+  try {
+    const past = await bot.send('/tournament autumn', { from: PLAYER });
+    assert.ok(past.sent[0].caption.endsWith(ng.PAST_TOURNAMENT_TAIL), past.sent[0].caption);
+    assert.doesNotMatch(past.sent[0].caption, /coming soon/i);
+    assert.equal((bot.output().match(/CLASSIC_WEBAPP_URL ignored/g) || []).length, 1);
+    assert.equal((await bot.send('/classic', { from: PLAYER })).sent[0].text, ng.CLASSIC_NOT_CONFIGURED_TEXT);
+    assert.doesNotMatch((await bot.send('/help', { from: PLAYER })).sent[0].text, /classic/);
+    const st = await bot.send('/start', { from: { id: 7003, first_name: 'Ev‮il\u0000 *B*' } });
+    assert.match(st.sent[0].text, /\nHey Evil \*B\*! Ready to flap\?/);
+    assert.doesNotMatch(st.sent[0].text, /classic/);
+    assert.equal(st.sent[0].parse_mode, null);
+  } finally { await bot.close(); await s.close(); }
+});
+
+test('mode OFF: the past-tournament caption still ends with the old paused text', async () => {
+  const bot = await startBot({});
+  try {
+    const past = await bot.send('/tournament autumn', { from: PLAYER });
+    assert.ok(past.sent[0].caption.endsWith(require('../lib/tournament-pause').tournamentCaptionTail(true)));
+  } finally { await bot.close(); }
+});
+
+test('harness guard: a data dir that resolves to the root (itself, trailing slash, "..", a symlink) is refused', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const { isSafeDataDir } = require('./lib/data-dir-guard');
+  // A temp stand-in for the repo root: the real one is never used here, so a broken guard cannot touch the live DB.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'flappy-guard-root-'));
+  const sub = path.join(root, 'sub');
+  fs.mkdirSync(sub);
+  const link = path.join(os.tmpdir(), `flappy-guard-link-${process.pid}`);
+  fs.symlinkSync(root, link);
+  try {
+    for (const d of [root, root + '/', path.join(sub, '..'), link, link + '/', undefined, '', path.join(root, 'missing')]) {
+      assert.equal(isSafeDataDir(d, root), false, String(d));
+    }
+    assert.equal(isSafeDataDir(sub, root), true);
+    assert.equal(isSafeDataDir(os.tmpdir(), root), true);
+  } finally { fs.unlinkSync(link); fs.rmSync(root, { recursive: true, force: true }); }
 });

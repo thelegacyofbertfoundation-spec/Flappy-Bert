@@ -71,6 +71,10 @@ if (NEW_GAME.enabled) console.log(`🆕  New-game mode ON: boards from ${NEW_GAM
 else if (NEW_GAME.reason) console.error(`⚠️  New-game mode OFF: ${NEW_GAME.reason}`);
 // /classic: the old game on this service (CLASSIC_WEBAPP_URL; with new-game mode off, WEBAPP_URL).
 const CLASSIC_URL = ngBot.classicWebappUrl(process.env, NEW_GAME.enabled, WEBAPP_URL);
+const _classicProblem = newGame.classicUrlConfig(process.env).problem;
+if (_classicProblem) console.error(`⚠️  CLASSIC_WEBAPP_URL ignored (treated as not configured): ${_classicProblem}`);
+// New-game /mystats: per-user cooldown (lib/new-game-bot.js createMyStatsGate).
+const MYSTATS_GATE = ngBot.createMyStatsGate();
 
 // ── Anti-cheat: game sessions ────────────────────────────────────────
 // Score-validation limits now live in ./lib/score-validation (required above).
@@ -321,7 +325,7 @@ bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
   }
 
   if (NEW_GAME.enabled) {
-    return ngBot.sendWelcome(bot, chatId, { client: NEW_GAME, firstName: user.first_name, webappUrl: WEBAPP_URL });
+    return ngBot.sendWelcome(bot, chatId, { client: NEW_GAME, firstName: user.first_name, webappUrl: WEBAPP_URL, classic: Boolean(CLASSIC_URL) });
   }
 
   safeSend(bot.sendMessage(chatId, [
@@ -403,7 +407,7 @@ bot.onText(/\/mystats/, async (msg) => {
   db.upsertPlayer(userId, msg.from.first_name, msg.from.username);
 
   if (NEW_GAME.enabled) {
-    return ngBot.sendMyStats(bot, chatId, { client: NEW_GAME, render: cardRenderers, userId });
+    return ngBot.sendMyStats(bot, chatId, { client: NEW_GAME, render: cardRenderers, userId, gate: MYSTATS_GATE });
   }
 
   try {
@@ -443,7 +447,7 @@ bot.onText(/\/mystats/, async (msg) => {
 // ── /help ───────────────────────────────────────────────────────────
 bot.onText(/\/help/, (msg) => {
   if (NEW_GAME.enabled) {
-    return safeSend(bot.sendMessage(msg.chat.id, newGame.helpText()), '/help');
+    return safeSend(bot.sendMessage(msg.chat.id, newGame.helpText({ classic: Boolean(CLASSIC_URL) })), '/help');
   }
   safeSend(bot.sendMessage(msg.chat.id, [
     '🐕 *Flappy Bert Commands*',
@@ -470,15 +474,12 @@ const ADMIN_IDS = (process.env.ADMIN_IDS || '').split(',').map(Number).filter(Bo
 
 bot.onText(/\/ban(?:\s+(\d+))?/, (msg, match) => {
   if (!ADMIN_IDS.includes(msg.from.id)) return;
+  if (NEW_GAME.enabled) return newGameAdminCommand(msg, 'ban');
   
   const targetId = match[1] ? parseInt(match[1]) : null;
   if (!targetId) {
     safeSend(bot.sendMessage(msg.chat.id, '⚠️ Usage: /ban <telegram_id>'), '/ban usage');
     return;
-  }
-
-  if (NEW_GAME.enabled) {
-    return ngBot.adminBan(bot, msg.chat.id, { action: 'ban', targetId, client: NEW_GAME, classicOp: () => classicBan(targetId) });
   }
 
   try {
@@ -503,18 +504,12 @@ bot.onText(/\/ban(?:\s+(\d+))?/, (msg, match) => {
 
 bot.onText(/\/unban(?:\s+(\d+))?/, (msg, match) => {
   if (!ADMIN_IDS.includes(msg.from.id)) return;
+  if (NEW_GAME.enabled) return newGameAdminCommand(msg, 'unban');
   
   const targetId = match[1] ? parseInt(match[1]) : null;
   if (!targetId) {
     safeSend(bot.sendMessage(msg.chat.id, '⚠️ Usage: /unban <telegram_id>'), '/unban usage');
     return;
-  }
-
-  if (NEW_GAME.enabled) {
-    return ngBot.adminBan(bot, msg.chat.id, {
-      action: 'unban', targetId, client: NEW_GAME,
-      classicOp: () => { db.unbanPlayer(targetId); const p = db.getPlayer(targetId); return p ? p.first_name : 'Unknown'; },
-    });
   }
 
   try {
@@ -526,6 +521,33 @@ bot.onText(/\/unban(?:\s+(\d+))?/, (msg, match) => {
     safeSend(bot.sendMessage(msg.chat.id, '❌ Error: ' + err.message), '/unban error');
   }
 });
+
+// New-game mode's /ban, /unban, /removescores (admin already checked): strict parse — only exactly
+// "/<cmd>[@ThisBot] <id>" acts; anything else gets the usage line and changes nothing anywhere.
+function newGameAdminCommand(msg, action) {
+  const cmd = ngBot.parseAdminCommand(msg.text, action, botUsername);
+  if (cmd.kind === 'other_bot') return;
+  if (cmd.kind !== 'ok') return safeSend(bot.sendMessage(msg.chat.id, `⚠️ Usage: /${action} <telegram_id>`), `/${action} usage`);
+  const targetId = cmd.id;
+  const adminId = msg.from.id;
+  if (action === 'removescores') return ngBot.adminRemoveScores(bot, msg.chat.id, { targetId, client: NEW_GAME, adminId });
+  // The classic /ban deletes the target's classic scores, Autumn Arc rows included: warn while a
+  // classic tournament still has open prize claims (from tournaments.json, not hard-coded).
+  const claimWarning = action === 'ban'
+    ? newGame.classicClaimWarning(prizeClaim.claimableTournaments(seededTournaments, Date.now()).map(t => t.name))
+    : null;
+  return ngBot.adminBan(bot, msg.chat.id, {
+    action, targetId, client: NEW_GAME, adminId, claimWarning,
+    classicOp: action === 'ban' ? () => classicBan(targetId) : () => classicUnban(targetId),
+  });
+}
+
+// New-game mode's /unban, classic half: what the old /unban does.
+function classicUnban(targetId) {
+  db.unbanPlayer(targetId);
+  const player = db.getPlayer(targetId);
+  return player ? player.first_name : 'Unknown';
+}
 
 // New-game mode's /ban, classic half: exactly what the old /ban does to the old database.
 function classicBan(targetId) {
@@ -540,21 +562,18 @@ function classicBan(targetId) {
 // /removescores <id> — new-game mode only (admin): that player's rows on the new game's global
 // board (weekly AND all-time: the admin API removes per board, not per week). Silent otherwise,
 // as before (the old bot never had this handler).
-bot.onText(/^\/removescores(?:@[A-Za-z0-9_]+)?(?:\s+(\d+))?/, (msg, match) => {
+bot.onText(/^\/removescores(?:@[A-Za-z0-9_]+)?(?:\s|$)/, (msg) => {
   if (!NEW_GAME.enabled) return;
   if (!ADMIN_IDS.includes(msg.from.id)) return;
-  const targetId = match[1] ? parseInt(match[1]) : null;
-  if (!targetId) {
-    safeSend(bot.sendMessage(msg.chat.id, '⚠️ Usage: /removescores <telegram_id>'), '/removescores usage');
-    return;
-  }
-  return ngBot.adminRemoveScores(bot, msg.chat.id, { targetId, client: NEW_GAME });
+  return newGameAdminCommand(msg, 'removescores');
 });
 
 // /classic — the old (Season 5) game, both modes; where Autumn Arc winners find their prize code.
-bot.onText(/^\/classic(?:@[A-Za-z0-9_]+)?(?:\s|$)/, (msg) => {
-  const claimNames = seededTournaments.filter(t => t.prizeClaim).map(t => t.name);
-  return ngBot.sendReply(bot, msg.chat.id, ngBot.classicReply(CLASSIC_URL, claimNames), '/classic');
+// Outside a private chat: text only (no web_app button); /classic@OtherBot is ignored like /claim.
+bot.onText(/^\/classic(?:@([A-Za-z0-9_]+))?(?:\s|$)/, (msg, match) => {
+  if (prizeClaim.isForOtherBot(match && match[1], botUsername)) return;
+  const claimNames = prizeClaim.claimableTournaments(seededTournaments, Date.now()).map(t => t.name);
+  return ngBot.sendReply(bot, msg.chat.id, ngBot.classicReply(CLASSIC_URL, claimNames, msg.chat && msg.chat.type), '/classic');
 });
 
 // Guarded (FIX 3): `/resettournament <tournament_id> CONFIRM`. This hard-DELETEs a
@@ -715,7 +734,7 @@ bot.onText(/^\/tournament(?:\s+(.+))?$/, async (msg, match) => {
     const winnersLine = claimLine ? escapeMarkdown(claimLine) + '\n\n' : '';
 
     await bot.sendPhoto(chatId, pngBuffer, {
-      caption: `🏟 *${escapeMarkdown(chosen.name)}*\nSponsored by ${escapeMarkdown(chosen.sponsor)}\n\n${statusText}${rankText}\n\n${winnersLine}${tournamentCaptionTail(tournamentsPaused(tournaments, Date.now()))}`,
+      caption: `🏟 *${escapeMarkdown(chosen.name)}*\nSponsored by ${escapeMarkdown(chosen.sponsor)}\n\n${statusText}${rankText}\n\n${winnersLine}${NEW_GAME.enabled ? newGame.PAST_TOURNAMENT_TAIL : tournamentCaptionTail(tournamentsPaused(tournaments, Date.now()))}`,
       parse_mode: 'Markdown',
     }, {
       filename: 'tournament.png',

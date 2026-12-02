@@ -91,7 +91,7 @@ test('the admin token goes only to the configured origin, only on /api/admin/*, 
     await c.featured();
     const [board, featured] = s.seen;
     assert.equal(board.path, '/api/admin/board');
-    assert.deepEqual(board.query, { board: 'global', scope: 'weekly', limit: '50' });
+    assert.deepEqual(board.query, { board: 'global', scope: 'weekly', limit: '500' }, 'one fetch at 500, sliced per command');
     assert.equal(board.auth, 'Bearer ' + TOKEN);
     assert.equal(featured.path, '/api/tournaments/featured');
     assert.equal(featured.auth, null, 'no token on a public path');
@@ -239,9 +239,11 @@ test('texts: Winter Wonderland → sponsor + $ ladder; a prize-free tournament (
   const welcome = ng.welcomeText('Ann', ww);
   assert.match(welcome, /Season 6/);
   assert.match(welcome, /Winter Wonderland is live — Sponsored by Radmoors Socks — Prizes: 1st \$100/);
-  assert.match(welcome, /\/classic/);
+  assert.doesNotMatch(welcome, /\/classic/, 'F6c: /classic mentioned only when configured');
+  assert.match(ng.welcomeText('Ann', ww, { classic: true }), /\/classic/);
   assert.match(ng.welcomeText('Ann', null), /Tournaments: see \/tournament/, 'server down: welcome still works');
-  assert.match(ng.helpText(), /\/classic/);
+  assert.doesNotMatch(ng.helpText(), /\/classic/);
+  assert.match(ng.helpText({ classic: true }), /\/classic/);
   assert.equal(ng.tournamentStatusText({ ...ww, status: 'upcoming' }, Date.parse('2026-12-06T22:30:00Z')), '⏳ Starts in 1h 30m');
 });
 
@@ -363,12 +365,14 @@ test('tournament flow: prize-free tournament → card without prizes or sponsor;
     assert.doesNotMatch(r1.caption, /\$|Sponsored/);
     assert.match(r1.caption, /Your rank: #2/);
     current = WW;
+    client.clearCache(); // the featured read is cached for 30 s
     const r2 = await ngBot.tournamentReply({ client, render: render(calls), highlightId: 1, nowMs: Date.parse('2026-12-10T00:00:00Z') });
     assert.deepEqual(calls[1][2].prizes, [100, 60, 40, 30, 20]);
     assert.equal(calls[1][2].sponsor, 'Radmoors Socks');
     assert.match(calls[1][2].status, /LIVE/);
     assert.doesNotMatch(r2.caption, /Your rank/);
     current = null;
+    client.clearCache();
     assert.equal((await ngBot.tournamentReply({ client, render: render(calls), highlightId: 1, nowMs: Date.now() })).text, ng.NO_TOURNAMENT_TEXT);
   } finally { await s.close(); }
 });
@@ -417,4 +421,246 @@ test('/classic: URL rules and the prize-code line', () => {
   const r = ngBot.classicReply('https://bot/game', ['The Autumn Arc']);
   assert.match(r.text, /The Autumn Arc winners: your prize claim code is in the classic game's menu .* or send \/claim/);
   assert.deepEqual(r.keyboard, [[{ text: '🕹 Open Flappy Bert Classic', web_app: { url: 'https://bot/game' } }]]);
+});
+
+// ══ Fix round after the independent review (2026-12-02) ═════════════
+
+const fakeClock = (start = Date.parse('2026-12-03T00:00:00Z')) => { let t = start; const f = () => t; f.advance = (ms) => { t += ms; }; return f; };
+const countPaths = (seen) => seen.reduce((m, x) => { const k = x.path === '/api/admin/board' ? `board:${x.query.board}:${x.query.scope}` : x.path; m[k] = (m[k] || 0) + 1; return m; }, {});
+
+/** A stand-in with distinct boards (weekly ≠ all-time ≠ cup), a featured cup and any player; `state.fail` → 500s. */
+async function richServer() {
+  const state = { fail: false };
+  const boards = {
+    'global:weekly': [row(1, 120, 'Weekly One', 7001), row(2, 80, 'Carl', 7003)],
+    'global:alltime': [row(1, 300, 'Old Timer', 7009), row(2, 120, 'Weekly One', 7001), row(3, 80, 'Carl', 7003)],
+    [`${WW.id}:alltime`]: [row(1, 90, 'Cup Only', 7010), row(2, 80, 'Carl', 7003)],
+  };
+  const s = await fakeServer({
+    '/api/admin/board': (req, url) => (state.fail ? { status: 500, json: { ok: false } } : { status: 200, json: { ok: true, entries: boards[`${url.searchParams.get('board')}:${url.searchParams.get('scope')}`] || [] } }),
+    '/api/tournaments/featured': () => (state.fail ? { status: 500, json: {} } : { status: 200, json: { ok: true, tournament: WW } }),
+    '/api/admin/player': (req, url) => ({ status: 200, json: { ok: true, telegramId: Number(url.searchParams.get('telegramId')), ban: null, player: { name: 'P' + url.searchParams.get('telegramId') }, boards: [] } }),
+    '/api/admin/ban': (req, url, body) => ({ status: 200, json: { ok: true, telegramId: body.telegramId, banned: true, already: false } }),
+  });
+  return { ...s, state, boards };
+}
+
+test('F1: 30 × /mystats from ONE user → 1 card + 1 "one moment", 5 upstream requests (player, 3 boards, featured)', async () => {
+  const s = await richServer();
+  try {
+    const client = ng.createNewGameClient(env(s.origin));
+    const gate = ngBot.createMyStatsGate();
+    const b = fakeBot();
+    await Promise.all(Array.from({ length: 30 }, () => ngBot.sendMyStats(b, 1, { client, render: render([]), userId: 7003, gate })));
+    assert.equal(b.sent.length, 2);
+    assert.equal(b.sent.filter(x => x.m === 'sendPhoto').length, 1);
+    assert.deepEqual(b.sent.filter(x => x.m === 'sendMessage').map(x => x.text), [ngBot.MYSTATS_WAIT_TEXT]);
+    assert.deepEqual(countPaths(s.seen), { '/api/admin/player': 1, 'board:global:weekly': 1, 'board:global:alltime': 1, [`board:${WW.id}:alltime`]: 1, '/api/tournaments/featured': 1 });
+  } finally { await s.close(); }
+});
+
+test('F1: 30 × /mystats from 30 users → 30 cards; boards and featured fetched once, the player API once per user', async () => {
+  const s = await richServer();
+  try {
+    const client = ng.createNewGameClient(env(s.origin));
+    const gate = ngBot.createMyStatsGate();
+    const b = fakeBot();
+    await Promise.all(Array.from({ length: 30 }, (_, i) => ngBot.sendMyStats(b, 1, { client, render: render([]), userId: 8000 + i, gate })));
+    assert.equal(b.sent.filter(x => x.m === 'sendPhoto').length, 30);
+    assert.deepEqual(countPaths(s.seen), { '/api/admin/player': 30, 'board:global:weekly': 1, 'board:global:alltime': 1, [`board:${WW.id}:alltime`]: 1, '/api/tournaments/featured': 1 });
+  } finally { await s.close(); }
+});
+
+test('F1: single-flight — 50 concurrent /leaderboard → ONE upstream board fetch (limit 500), 50 cards of 50 rows max', async () => {
+  const many = Array.from({ length: 120 }, (_, i) => row(i + 1, 500 - i, 'P' + i, 9000 + i));
+  const s = await fakeServer({ '/api/admin/board': () => ({ status: 200, json: { ok: true, entries: many } }) });
+  try {
+    const client = ng.createNewGameClient(env(s.origin));
+    const calls = [];
+    const b = fakeBot();
+    await Promise.all(Array.from({ length: 50 }, () => ngBot.sendLeaderboard(b, 1, { client, render: render(calls), highlightId: 1, weekLabel: 'w', resetIn: 'r' })));
+    assert.equal(s.seen.length, 1);
+    assert.equal(s.seen[0].query.limit, '500');
+    assert.equal(b.sent.length, 50);
+    assert.ok(calls.every(c => c[1].length === 50), 'each card shows 50 rows (sliced from the cached 120)');
+  } finally { await s.close(); }
+});
+
+test('F1: TTL 30 s (fake clock): reused inside, refetched after; the default TTLs are 30 s and 3 s', async () => {
+  const s = await richServer();
+  try {
+    const clock = fakeClock();
+    const client = ng.createNewGameClient(env(s.origin), { now: clock });
+    await client.weeklyBoard();
+    clock.advance(29_000);
+    await client.weeklyBoard();
+    assert.equal(s.seen.length, 1);
+    clock.advance(1_001);
+    await client.weeklyBoard();
+    assert.equal(s.seen.length, 2);
+    // defaults (no options): a second read straight away is served from the cache
+    const c2 = ng.createNewGameClient(env(s.origin));
+    await c2.weeklyBoard(); await c2.weeklyBoard();
+    assert.equal(s.seen.length, 3);
+  } finally { await s.close(); }
+});
+
+test('F1: an admin write clears the cache, so the next read sees the effect at once', async () => {
+  const s = await richServer();
+  try {
+    const client = ng.createNewGameClient(env(s.origin));
+    await client.weeklyBoard(); await client.featured(); await client.player(7003);
+    await client.ban(7003);
+    await client.weeklyBoard(); await client.featured(); await client.player(7003);
+    assert.deepEqual(countPaths(s.seen), { 'board:global:weekly': 2, '/api/tournaments/featured': 2, '/api/admin/player': 2, '/api/admin/ban': 1 });
+  } finally { await s.close(); }
+});
+
+test('F1: a failure is remembered only ~3 s (an outage is not hammered; recovery is quick)', async () => {
+  const s = await richServer();
+  try {
+    const clock = fakeClock();
+    const client = ng.createNewGameClient(env(s.origin), { now: clock });
+    s.state.fail = true;
+    await assert.rejects(client.weeklyBoard(), (e) => e.code === 'http_500');
+    await assert.rejects(client.weeklyBoard(), (e) => e.code === 'http_500');
+    assert.equal(s.seen.length, 1, 'the failure is reused, not refetched');
+    s.state.fail = false;
+    clock.advance(2_900);
+    await assert.rejects(client.weeklyBoard());
+    clock.advance(200);
+    assert.equal((await client.weeklyBoard()).length, 2, 'after 3 s: refetched and fine');
+    assert.equal(s.seen.length, 2);
+  } finally { await s.close(); }
+});
+
+test('F1: at most 8 upstream requests at once; 32 wait; beyond that → "busy" (the unavailable reply)', { timeout: 15000 }, async () => {
+  let inflight = 0;
+  let maxInflight = 0;
+  const s = await fakeServer({ '/api/admin/player': () => { inflight++; maxInflight = Math.max(maxInflight, inflight); return 'hang'; } });
+  try {
+    const client = ng.createNewGameClient(env(s.origin), { timeoutMs: 400 });
+    const results = await Promise.allSettled(Array.from({ length: 50 }, (_, i) => client.player(9100 + i)));
+    const codes = results.map(r => r.reason && r.reason.code);
+    assert.equal(maxInflight, 8, 'never more than 8 at the server');
+    assert.equal(codes.filter(c => c === 'busy').length >= 10, true, `busy: ${codes.filter(c => c === 'busy').length}`);
+    assert.ok(codes.every(c => c === 'busy' || c === 'timeout'), codes.join(','));
+    const b = fakeBot();
+    await ngBot.sendLeaderboard(b, 1, { client: ng.createNewGameClient(env(s.origin), { timeoutMs: 300, maxConcurrent: 0, maxQueue: 0 }), render: render([]), highlightId: 1, weekLabel: 'w', resetIn: 'r' });
+    assert.deepEqual(b.sent.map(x => x.text), [ng.UNAVAILABLE_TEXT]);
+  } finally { await s.close(); }
+});
+
+test('F1: /mystats gate — go, one notice, then silent drops for 5 s; bounded', () => {
+  const clock = fakeClock();
+  const g = ngBot.createMyStatsGate({ now: clock, maxUsers: 3 });
+  assert.deepEqual([g.check(1), g.check(1), g.check(1), g.check(2)], ['go', 'notice', 'drop', 'go']);
+  clock.advance(5000);
+  assert.equal(g.check(1), 'go');
+  for (let i = 10; i < 20; i++) g.check(i);
+  assert.ok(g.size() <= 3);
+});
+
+test('F4/M9: a body over 1 MiB is refused — by Content-Length before reading, and by counting a chunked stream', async () => {
+  const big = Buffer.alloc(2 * 1024 * 1024, 0x20);
+  const server = http.createServer((req, res) => {
+    if (req.url.includes('board=declared')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(big.length) }); return res.end(big); }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); // chunked, no length
+    res.write('{"ok":true,"entries":[');
+    res.end(big);
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const client = ng.createNewGameClient(env(`http://127.0.0.1:${server.address().port}`));
+    await assert.rejects(client.tournamentBoard('declared'), (e) => e.code === 'too_large');
+    await assert.rejects(client.tournamentBoard('chunked'), (e) => e.code === 'too_large');
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('M8: the timeout covers the body read (a slow-drip body → "timeout")', { timeout: 15000 }, async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.write('{"ok":true,"entries":[');
+    const iv = setInterval(() => res.write(' '), 100);
+    res.on('close', () => clearInterval(iv));
+  });
+  await new Promise(r => server.listen(0, '127.0.0.1', r));
+  try {
+    const client = ng.createNewGameClient(env(`http://127.0.0.1:${server.address().port}`), { timeoutMs: 500 });
+    const t0 = Date.now();
+    await assert.rejects(client.weeklyBoard(), (e) => e.code === 'timeout');
+    assert.ok(Date.now() - t0 < 3000);
+  } finally { server.closeAllConnections(); server.close(); }
+});
+
+test('M6: a ban answer must say banned:true (an unban answer banned:false), else malformed', () => {
+  assert.throws(() => ng.parseBanAnswer({ ok: true, telegramId: 5, banned: false, already: false }, true), (e) => e.code === 'malformed');
+  assert.throws(() => ng.parseBanAnswer({ ok: true, telegramId: 5, banned: true }, false), (e) => e.code === 'malformed');
+  assert.throws(() => ng.parseBanAnswer({ ok: true, telegramId: 5 }, true), (e) => e.code === 'malformed');
+  assert.deepEqual(ng.parseBanAnswer({ ok: true, telegramId: 5, banned: true, already: false }, true), { banned: true, changed: true });
+});
+
+test('M14: "already banned" reaches the admin\'s report', async () => {
+  const s = await fakeServer({ '/api/admin/ban': (req, url, body) => ({ status: 200, json: { ok: true, telegramId: body.telegramId, banned: true, already: true } }) });
+  try {
+    const client = ng.createNewGameClient(env(s.origin));
+    const b = fakeBot();
+    await ngBot.adminBan(b, 1, { action: 'ban', targetId: 5, client, classicOp: () => 'Bob' });
+    assert.match(b.sent[0].text, /banned in new game: yes \(was already banned\)$/);
+  } finally { await s.close(); }
+});
+
+test('F2: admin commands act only on exactly "/cmd[@ThisBot] <id>"', () => {
+  const p = (t, name = 'ban') => ngBot.parseAdminCommand(t, name, 'FlappyBot');
+  assert.deepEqual(p('/ban 7003'), { kind: 'ok', id: 7003 });
+  assert.deepEqual(p('/ban@FlappyBot 7003  '), { kind: 'ok', id: 7003 });
+  assert.deepEqual(p('/ban 0007003'), { kind: 'ok', id: 7003 });
+  assert.deepEqual(p('/removescores 7003', 'removescores'), { kind: 'ok', id: 7003 });
+  assert.deepEqual(p('/ban@OtherBot 7003'), { kind: 'other_bot' });
+  assert.deepEqual(p('/removescores@OtherBot 7003', 'removescores'), { kind: 'other_bot' });
+  for (const bad of ['/ban', '/ban ', '/ban 12abc', '/ban 7003 now', 'please /ban 4444 now', '/ban 99999999999999999999', '/ban 0', '/ban -5', '/banana 5', '/ban\n5', '/ban 5\nx']) {
+    assert.deepEqual(p(bad), { kind: 'usage' }, bad);
+  }
+  assert.deepEqual(p('/removescores 12abc', 'removescores'), { kind: 'usage' });
+});
+
+test('F6: the ban report carries the classic prize-claim warning (from data) only when the classic ban succeeded', () => {
+  const w = ng.classicClaimWarning(['The Autumn Arc']);
+  assert.equal(w, '⚠️ This also removed their classic scores, incl. The Autumn Arc, which has open prize claims: check /prizecodes.');
+  assert.equal(ng.classicClaimWarning([]), null);
+  const ok = ngBot.banReportText({ action: 'ban', targetId: 5, name: 'Bob', classic: { ok: true }, newGame: { ok: true, changed: true }, claimWarning: w });
+  assert.ok(ok.endsWith(w));
+  const failed = ngBot.banReportText({ action: 'ban', targetId: 5, name: null, classic: { ok: false, error: 'error' }, newGame: { ok: true, changed: true }, claimWarning: w });
+  assert.ok(!failed.includes('prize claims'));
+});
+
+test('F6: CLASSIC_WEBAPP_URL — https, or http on 127.0.0.1; anything else refused with a reason', () => {
+  assert.deepEqual(ng.classicUrlConfig({}), { url: null, problem: null });
+  assert.equal(ng.classicUrlConfig({ CLASSIC_WEBAPP_URL: 'https://bot.example/game' }).url, 'https://bot.example/game');
+  assert.equal(ng.classicUrlConfig({ CLASSIC_WEBAPP_URL: 'http://127.0.0.1:3000/game' }).url, 'http://127.0.0.1:3000/game');
+  for (const bad of ['http://bot.example/game', 'javascript:alert(1)', 'nope', 'https://u:p@bot.example/game']) {
+    const c = ng.classicUrlConfig({ CLASSIC_WEBAPP_URL: bad });
+    assert.equal(c.url, null, bad);
+    assert.ok(c.problem, bad);
+  }
+  assert.equal(ngBot.classicWebappUrl({ CLASSIC_WEBAPP_URL: 'http://evil.example' }, true, 'https://new'), null, 'mode on: invalid = not configured');
+  assert.equal(ngBot.classicWebappUrl({ CLASSIC_WEBAPP_URL: 'http://evil.example' }, false, 'https://old/game'), 'https://old/game', 'mode off: invalid = unset → WEBAPP_URL');
+});
+
+test('F6: the past-tournament tail (sent with Markdown by the old handler) holds no Markdown specials and no "coming soon"', () => {
+  assert.doesNotMatch(ng.PAST_TOURNAMENT_TAIL, /[_*`[]/);
+  assert.doesNotMatch(ng.PAST_TOURNAMENT_TAIL, /coming soon/i);
+  assert.match(ng.PAST_TOURNAMENT_TAIL, /\/tournament/);
+});
+
+test('M26: the welcome uses the cleaned first name (control and bidi characters gone), plain text', () => {
+  const t = ng.welcomeText('Ev‮il\u0000 *Bold*​', null);
+  assert.match(t, /^🐕 Welcome to Flappy Bert — Season 6!\n\nHey Evil \*Bold\*! Ready to flap\?/);
+  assert.doesNotMatch(t, /[‮\u0000​]/);
+});
+
+test('F5: /classic outside a private chat → text only, no web_app button', () => {
+  const r = ngBot.classicReply('https://bot/game', ['The Autumn Arc'], 'supergroup');
+  assert.deepEqual(r, { kind: 'text', text: ng.CLASSIC_GROUP_TEXT });
+  assert.ok(ngBot.classicReply('https://bot/game', [], 'private').keyboard);
 });
