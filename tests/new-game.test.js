@@ -109,7 +109,7 @@ test('a redirect is never followed (the token cannot be forwarded to another ori
 });
 
 // ── failures: timeout, unreachable, non-200, malformed ─────────────
-test('timeout: a server that never answers → NewGameError("timeout") after the client timeout; default is 5 s', async () => {
+test('timeout: a server that never answers → NewGameError("timeout") after the client timeout; default is 5 s', { timeout: 15000 }, async () => {
   assert.equal(ng.DEFAULT_TIMEOUT_MS, 5000);
   const s = await fakeServer({ '/api/admin/board': () => 'hang' });
   try {
