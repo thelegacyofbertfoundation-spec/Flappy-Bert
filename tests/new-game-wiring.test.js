@@ -54,6 +54,7 @@ async function newServer() {
 
 test('mode OFF (NEW_GAME_* unset, or only one set): every command takes the old path; the new server gets nothing', async () => {
   const s = await newServer();
+  try {
   for (const extra of [{}, { NEW_GAME_API_URL: undefined, NEW_GAME_ADMIN_TOKEN: TOKEN }, { NEW_GAME_API_URL: s.origin }]) {
     const bot = await startBot(extra);
     try {
@@ -95,7 +96,7 @@ test('mode OFF (NEW_GAME_* unset, or only one set): every command takes the old 
     } finally { await bot.close(); }
   }
   assert.equal(s.seen.length, 0, 'mode off never calls the new server');
-  await s.close();
+  } finally { await s.close(); }
 });
 
 test('mode ON: /leaderboard, /tournament, /mystats, /start, /help from the new server; plain text; token never printed', async () => {
@@ -171,6 +172,9 @@ test('mode ON: /ban and /unban update the old DB AND the new server; /removescor
     ro.close();
     const unban = await bot.send('/unban 4321', { from: ADMIN });
     assert.equal(unban.sent[0].text, '✅ /unban 4321 (Cheater)\nunbanned in classic: yes\nunbanned in new game: yes');
+    const ro2 = new Database(dbFile, { readonly: true, fileMustExist: true });
+    assert.equal(ro2.prepare('SELECT 1 FROM banned_players WHERE telegram_id = ?').get(4321), undefined, 'classic DB ban removed');
+    ro2.close();
     const rm = await bot.send('/removescores 4321', { from: ADMIN });
     assert.match(rm.sent[0].text, /^🗑 \/removescores 4321\nnew game: removed from the global board, this week AND all-time/);
     assert.deepEqual(s.seen.map(r => [r.path, r.body]), [
@@ -197,13 +201,14 @@ test('mode ON, new server down: short unavailable reply, no old board rendered, 
       assert.deepEqual(r.rejected, []);
     }
     await s.close();
+    s.closed = true;
     const r = await bot.send('/leaderboard', { from: PLAYER });
     assert.equal(r.sent[0].text, ng.UNAVAILABLE_TEXT, 'connection refused → same reply');
     const st = await bot.send('/start', { from: PLAYER });
     assert.match(st.sent[0].text, /Welcome to Flappy Bert — Season 6/, '/start still welcomes');
     assert.equal(bot.exited(), null, 'still running');
     assert.ok(!bot.output().includes(TOKEN));
-  } finally { await bot.close(); }
+  } finally { await bot.close(); if (!s.closed) await s.close(); }
 });
 
 test('mode ON without CLASSIC_WEBAPP_URL: /classic says it is not configured', async () => {
