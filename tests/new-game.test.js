@@ -564,14 +564,16 @@ test('F1: /mystats gate — go, one notice, then silent drops for 5 s; bounded',
 test('F4/M9: a body over 1 MiB is refused — by Content-Length before reading, and by counting a chunked stream', async () => {
   const big = Buffer.alloc(2 * 1024 * 1024, 0x20);
   const server = http.createServer((req, res) => {
-    if (req.url.includes('board=declared')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(big.length) }); return res.end(big); }
+    // Declared too big, then only a few bytes and silence: only the Content-Length check refuses this
+    // at once (counting the stream would wait for bytes that never come, then time out).
+    if (req.url.includes('board=declared')) { res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(big.length) }); return res.write('{"ok":true'); }
     res.writeHead(200, { 'Content-Type': 'application/json' }); // chunked, no length
     res.write('{"ok":true,"entries":[');
     res.end(big);
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   try {
-    const client = ng.createNewGameClient(env(`http://127.0.0.1:${server.address().port}`));
+    const client = ng.createNewGameClient(env(`http://127.0.0.1:${server.address().port}`), { timeoutMs: 1500 });
     await assert.rejects(client.tournamentBoard('declared'), (e) => e.code === 'too_large');
     await assert.rejects(client.tournamentBoard('chunked'), (e) => e.code === 'too_large');
   } finally { server.closeAllConnections(); server.close(); }
@@ -622,6 +624,7 @@ test('F2: admin commands act only on exactly "/cmd[@ThisBot] <id>"', () => {
     assert.deepEqual(p(bad), { kind: 'usage' }, bad);
   }
   assert.deepEqual(p('/removescores 12abc', 'removescores'), { kind: 'usage' });
+  assert.deepEqual(p('please /ban@OtherBot 5'), { kind: 'usage' }, 'the command must open the message');
 });
 
 test('F6: the ban report carries the classic prize-claim warning (from data) only when the classic ban succeeded', () => {
