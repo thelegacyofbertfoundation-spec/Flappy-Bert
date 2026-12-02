@@ -33,6 +33,7 @@ const { scoreVerdict } = require('./lib/score-validation');
 const { allowedBadges } = require('./lib/badge-allowlist');
 const { parseGhost, buildStartParam, formatChallengeMessage } = require('./lib/ghost-challenge');
 const { renderLeaderboardCard, renderPlayerCard, renderTournamentCard } = require('./leaderboard-card');
+const cardRenderers = { renderLeaderboardCard, renderPlayerCard, renderTournamentCard };
 const { effectiveResetSince } = require('./lib/tournament-reset');
 const { safeSend, throttleKey } = require('./lib/safe-send');
 const { rulesVerdict } = require('./lib/rules-gate');
@@ -40,6 +41,8 @@ const { parseResetCommand } = require('./lib/reset-tournament-guard');
 const { tournamentsPaused, tournamentCaptionTail, welcomeCompetitionLine } = require('./lib/tournament-pause');
 const prizeClaim = require('./lib/prize-claim');
 const runAudit = require('./lib/run-audit');
+const newGame = require('./lib/new-game');
+const ngBot = require('./lib/new-game-bot');
 
 // ── Crash safety (FIX 2) ────────────────────────────────────────────
 // node kills the process on an unhandled rejection; a single failed Telegram send
@@ -60,6 +63,14 @@ const BOT_TOKEN  = process.env.BOT_TOKEN;
 const WEBAPP_URL = process.env.WEBAPP_URL || 'https://your-domain.com/flappy_bert.html';
 const PORT       = process.env.PORT || 3000;
 const API_SECRET = process.env.API_SECRET || '';
+
+// New-game mode (lib/new-game.js): ON only when NEW_GAME_API_URL and NEW_GAME_ADMIN_TOKEN are both
+// set and usable. Off (both unset) = every command behaves exactly as before.
+const NEW_GAME = newGame.createNewGameClient(process.env);
+if (NEW_GAME.enabled) console.log(`🆕  New-game mode ON: boards from ${NEW_GAME.origin}`);
+else if (NEW_GAME.reason) console.error(`⚠️  New-game mode OFF: ${NEW_GAME.reason}`);
+// /classic: the old game on this service (CLASSIC_WEBAPP_URL; with new-game mode off, WEBAPP_URL).
+const CLASSIC_URL = ngBot.classicWebappUrl(process.env, NEW_GAME.enabled, WEBAPP_URL);
 
 // ── Anti-cheat: game sessions ────────────────────────────────────────
 // Score-validation limits now live in ./lib/score-validation (required above).
@@ -294,7 +305,8 @@ bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
   db.upsertPlayer(user.id, user.first_name, user.username);
 
   // Beat-My-Ghost: a "/start g_<id>_<score>" deep-link → personalized challenge.
-  const challenge = match && match[1] ? parseGhost(match[1]) : null;
+  // New-game mode: the new game has no ghosts yet, so a challenge link gets the plain welcome + Play.
+  const challenge = match && match[1] && !NEW_GAME.enabled ? parseGhost(match[1]) : null;
   if (challenge) {
     const sharer = db.getPlayer(challenge.id);
     const name = (sharer && (sharer.first_name || sharer.username)) || null;
@@ -306,6 +318,10 @@ bot.onText(/\/start(?:\s+(\S+))?/, (msg, match) => {
       ]] },
     }), '/start ghost');
     return;
+  }
+
+  if (NEW_GAME.enabled) {
+    return ngBot.sendWelcome(bot, chatId, { client: NEW_GAME, firstName: user.first_name, webappUrl: WEBAPP_URL });
   }
 
   safeSend(bot.sendMessage(chatId, [
@@ -346,6 +362,12 @@ bot.onText(/\/play/, (msg) => {
 bot.onText(/\/leaderboard/, async (msg) => {
   const chatId = msg.chat.id;
 
+  if (NEW_GAME.enabled) {
+    return ngBot.sendLeaderboard(bot, chatId, {
+      client: NEW_GAME, render: cardRenderers, highlightId: msg.from.id, weekLabel: getWeekLabel(), resetIn: getResetCountdown(),
+    });
+  }
+
   try {
     const entries = db.getWeeklyLeaderboard(50);
     const pngBuffer = renderLeaderboardCard(entries, {
@@ -379,6 +401,10 @@ bot.onText(/\/mystats/, async (msg) => {
   const userId = msg.from.id;
 
   db.upsertPlayer(userId, msg.from.first_name, msg.from.username);
+
+  if (NEW_GAME.enabled) {
+    return ngBot.sendMyStats(bot, chatId, { client: NEW_GAME, render: cardRenderers, userId });
+  }
 
   try {
     const player   = db.getPlayer(userId);
@@ -416,6 +442,9 @@ bot.onText(/\/mystats/, async (msg) => {
 
 // ── /help ───────────────────────────────────────────────────────────
 bot.onText(/\/help/, (msg) => {
+  if (NEW_GAME.enabled) {
+    return safeSend(bot.sendMessage(msg.chat.id, newGame.helpText()), '/help');
+  }
   safeSend(bot.sendMessage(msg.chat.id, [
     '🐕 *Flappy Bert Commands*',
     '',
@@ -448,6 +477,10 @@ bot.onText(/\/ban(?:\s+(\d+))?/, (msg, match) => {
     return;
   }
 
+  if (NEW_GAME.enabled) {
+    return ngBot.adminBan(bot, msg.chat.id, { action: 'ban', targetId, client: NEW_GAME, classicOp: () => classicBan(targetId) });
+  }
+
   try {
     // Permanently ban — blocks all future score submissions
     db.banPlayer(targetId, 'banned by admin');
@@ -477,6 +510,13 @@ bot.onText(/\/unban(?:\s+(\d+))?/, (msg, match) => {
     return;
   }
 
+  if (NEW_GAME.enabled) {
+    return ngBot.adminBan(bot, msg.chat.id, {
+      action: 'unban', targetId, client: NEW_GAME,
+      classicOp: () => { db.unbanPlayer(targetId); const p = db.getPlayer(targetId); return p ? p.first_name : 'Unknown'; },
+    });
+  }
+
   try {
     db.unbanPlayer(targetId);
     const player = db.getPlayer(targetId);
@@ -485,6 +525,36 @@ bot.onText(/\/unban(?:\s+(\d+))?/, (msg, match) => {
   } catch(err) {
     safeSend(bot.sendMessage(msg.chat.id, '❌ Error: ' + err.message), '/unban error');
   }
+});
+
+// New-game mode's /ban, classic half: exactly what the old /ban does to the old database.
+function classicBan(targetId) {
+  db.banPlayer(targetId, 'banned by admin');
+  db.removeAllPlayerScores(targetId);
+  db.updatePlayerBadges(targetId, []);
+  db.getAllTournaments().forEach(t => db.removeTournamentScores(targetId, t.id));
+  const player = db.getPlayer(targetId);
+  return player ? player.first_name : 'Unknown';
+}
+
+// /removescores <id> — new-game mode only (admin): that player's rows on the new game's global
+// board (weekly AND all-time: the admin API removes per board, not per week). Silent otherwise,
+// as before (the old bot never had this handler).
+bot.onText(/^\/removescores(?:@[A-Za-z0-9_]+)?(?:\s+(\d+))?/, (msg, match) => {
+  if (!NEW_GAME.enabled) return;
+  if (!ADMIN_IDS.includes(msg.from.id)) return;
+  const targetId = match[1] ? parseInt(match[1]) : null;
+  if (!targetId) {
+    safeSend(bot.sendMessage(msg.chat.id, '⚠️ Usage: /removescores <telegram_id>'), '/removescores usage');
+    return;
+  }
+  return ngBot.adminRemoveScores(bot, msg.chat.id, { targetId, client: NEW_GAME });
+});
+
+// /classic — the old (Season 5) game, both modes; where Autumn Arc winners find their prize code.
+bot.onText(/^\/classic(?:@[A-Za-z0-9_]+)?(?:\s|$)/, (msg) => {
+  const claimNames = seededTournaments.filter(t => t.prizeClaim).map(t => t.name);
+  return ngBot.sendReply(bot, msg.chat.id, ngBot.classicReply(CLASSIC_URL, claimNames), '/classic');
 });
 
 // Guarded (FIX 3): `/resettournament <tournament_id> CONFIRM`. This hard-DELETEs a
@@ -560,6 +630,13 @@ bot.onText(/\/history/, async (msg) => {
 bot.onText(/^\/tournament(?:\s+(.+))?$/, async (msg, match) => {
   const chatId = msg.chat.id;
   const arg = (match && match[1] || '').trim().toLowerCase();
+
+  // New-game mode, no argument: the new game's featured tournament. With an argument: past
+  // (Season 5) tournaments from the old database, as before.
+  if (!arg && NEW_GAME.enabled) {
+    return ngBot.sendTournament(bot, chatId, { client: NEW_GAME, render: cardRenderers, highlightId: msg.from.id, nowMs: Date.now() });
+  }
+
   const tournaments = db.getAllTournaments();
 
   if (tournaments.length === 0) {
