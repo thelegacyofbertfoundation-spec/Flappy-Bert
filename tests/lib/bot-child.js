@@ -13,7 +13,8 @@ const crypto = require('crypto');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const dataDir = process.env.FLAPPY_DATA_DIR;
-if (!dataDir || path.resolve(dataDir) === ROOT || !fs.existsSync(dataDir)) {
+// Symlinks resolved before comparing: a link to the repo root must be refused too.
+if (!require('./data-dir-guard').isSafeDataDir(dataDir, ROOT)) {
   console.error('bot-child: FLAPPY_DATA_DIR must be an existing temp dir (never the repo root)');
   process.exit(2);
 }
