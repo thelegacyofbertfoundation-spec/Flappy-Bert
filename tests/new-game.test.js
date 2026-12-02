@@ -195,8 +195,12 @@ test('fitName never splits a character; card entries fit the renderers\' cuts (1
   assert.deepEqual(Object.keys(lb[0]).sort(), ['badges', 'best_score', 'first_name', 'skin', 'telegram_id', 'username']);
   assert.equal(lb[0].first_name.length <= 18, true);
   assert.equal(lb[1].first_name, 'Ёжик');
+  // prize row 14 units, other rows 18; the caller's own row 2 less for the renderer's '▶ ' prefix
   const t = ng.toTournamentEntries(parsed, [100]);
-  assert.ok(t[0].first_name.length <= 12 && t[1].first_name.length <= 16);
+  assert.deepEqual(t.map(e => e.first_name.length), [14, 4]);
+  assert.equal(ng.toTournamentEntries(parsed, [100], 1)[0].first_name.length, 12);
+  assert.ok(ng.toTournamentEntries(parsed, [], 1)[0].first_name.length <= 16);
+  assert.ok(ng.toTournamentEntries(parsed, [], null)[0].first_name.length <= 18);
 });
 
 test('featured: fields validated; prize-free tournament → prizes [] and no sponsor; null passes through', () => {
@@ -355,6 +359,7 @@ test('tournament flow: prize-free tournament → card without prizes or sponsor;
     const r1 = await ngBot.tournamentReply({ client, render: render(calls), highlightId: 7003, nowMs: Date.parse('2026-12-03T00:00:00Z') });
     assert.equal(calls[0][2].prizes, null);
     assert.equal(calls[0][2].sponsor, null);
+    assert.equal(calls[0][2].scoreOnly, true, 'no LEVEL/GAMES columns (the new game has neither)');
     assert.doesNotMatch(r1.caption, /\$|Sponsored/);
     assert.match(r1.caption, /Your rank: #2/);
     current = WW;
