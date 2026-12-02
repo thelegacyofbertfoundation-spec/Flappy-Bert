@@ -34,8 +34,12 @@ No manual deploy step needed. Render builds from Dockerfile.
 - `PORT` — HTTP port (default 3000)
 - `API_SECRET` — Required for admin endpoints. If unset, `/api/admin/*` and `/api/archive-now` return 503 (fail-closed since 2026-04-29). Set in Render dashboard with a long random value (e.g. `openssl rand -hex 32`).
 - `ADMIN_IDS` — Comma-separated Telegram user IDs for admin commands
+- `NEW_GAME_API_URL` — New-game mode (see below): the new game server's origin, `https://…` (http only for exactly `127.0.0.1`, i.e. tests). Unset = mode off.
+- `NEW_GAME_ADMIN_TOKEN` — New-game mode: the new server's `ADMIN_TOKEN` (bearer for its `/api/admin/*`). Never logged, never sent anywhere but `NEW_GAME_API_URL`'s origin. Unset = mode off.
+- `CLASSIC_WEBAPP_URL` — `/classic`'s button: the old game on this service (`https://<this service>/game`). With new-game mode off it falls back to `WEBAPP_URL`; with it on and this unset, `/classic` replies "not configured".
 
 ## Bot commands
+(With new-game mode on, several of these read the new game's server instead: see "New-game mode" below.)
 - `/start` — Welcome message + play button
 - `/play` — Launch Mini App
 - `/leaderboard` — Weekly leaderboard card image
@@ -47,8 +51,35 @@ No manual deploy step needed. Render builds from Dockerfile.
 - `/audit [tournament-id | N]` — Admin, private chat only: run audit of the top 10 (default: most recently ended tournament; a bare number = that many places, max 50) — summary + CSV of every stored run with the gap since the account's previous submit. `lib/run-audit.js`; read-only
 - `/ban <id>` — Admin: ban player
 - `/unban <id>` — Admin: unban player
-- `/removescores <id>` — Admin: wipe player's weekly scores
+- `/removescores <id>` — Admin, **new-game mode only**: that player's rows on the new game's global board (see below). NOTE: before 2026-12-02 this line said "wipe player's weekly scores", but `bot.js` never had a `/removescores` handler (only the HTTP route `POST /api/admin/remove-scores`); with new-game mode off the command is still silent.
+- `/classic` — Both modes: a `web_app` button to the old (Season 5) game + where Autumn Arc winners find their prize code (the game menu or `/claim`)
 - `/resettournament <tournament_id> CONFIRM` — Admin: hard-DELETE a tournament's scores. Guarded since 2026-07-09 (`lib/reset-tournament-guard.js`): requires an exact known id + the literal uppercase `CONFIRM`; anything else deletes nothing and replies with usage + each tournament's current score-row count. (Previously auto-targeted the live tournament with no confirmation — a footgun during a live prize race.) This is DESTRUCTIVE and ignores the non-destructive `scoreResetAt` boundary; prefer `scoreResetAt` for score resets.
+
+## New-game mode (Season 6 Telegram port, T4; branch `new-game-hookup`, 2026-12-02)
+The new game (`/opt/flappy-bert-mobile`, its own Render service `flappy-bert-mobile`, `AUTH_MODE=telegram`) replaces this game as the Telegram game. Spec: `/opt/flappy-bert-mobile/docs/telegram-port/LEDGER.md`, "T4 spec". The mode is ON only when BOTH `NEW_GAME_API_URL` and `NEW_GAME_ADMIN_TOKEN` are set and usable (`lib/new-game.js` `newGameConfig`; a refused config logs `New-game mode OFF: <reason>` at start, never the token). OFF = every command behaves exactly as at bd6ef9c (pinned by the unedited old tests and `tests/new-game-wiring.test.js`); the only addition in OFF mode is `/classic` (button = `WEBAPP_URL`, i.e. this game).
+
+| Command | New-game mode | Off |
+|---|---|---|
+| `/leaderboard` | new server's weekly board (`GET /api/admin/board?board=global&scope=weekly`), same card without LEVEL/GAMES | old DB |
+| `/tournament` (no arg) | new server's featured tournament (`/api/tournaments/featured`: name, sponsor, prizes, dates) + its board; a tournament without prizes (Tester Round) shows no `$` and no sponsor | old DB |
+| `/tournament <name>` | old DB (past Season 5 tournaments) | old DB |
+| `/mystats` | `GET /api/admin/player` + the weekly, all-time and featured-tournament boards (top 500): bests and ranks | old DB |
+| `/start`, `/help` | Season 6 text (plain), tournament line from the server; a ghost/challenge link gets the plain welcome + Play (`WEBAPP_URL`) | old |
+| `/ban`, `/unban` | old DB as before AND `POST /api/admin/ban|unban`; one plain reply with both outcomes (`banned in classic: yes` / `banned in new game: FAILED (timeout)`) | old |
+| `/removescores <id>` | `POST /api/admin/remove-scores {board:'global'}`: the API removes per BOARD, so this takes the player off the global board for this week AND all-time (all their global score rows + their all-time best); tournament boards untouched; the reply says so | silent (no handler, as before) |
+| `/classic` | button to `CLASSIC_WEBAPP_URL` | button to `WEBAPP_URL` |
+| `/claim`, `/prizecodes`, `/audit`, `/history`, `/play`, `/resettournament` | unchanged (old DB; `/play` = `WEBAPP_URL`) | unchanged |
+
+Rules (`lib/new-game.js`, `lib/new-game-bot.js`): 5 s timeout per request (body included); the token goes only to the configured origin on `/api/admin/*` (not on the public featured read), never across a redirect (`redirect:'error'`), never into an error message (errors carry a code: `timeout`, `unreachable`, `http_<n>`, `malformed`, `invalid_id`, `player_not_found`); responses are validated (numbers coerced and range-checked, names from the server's sanitised `name` cleaned again and cut to 24 code points; `rawFirstName` is never read; bad rows dropped). Server down/slow/garbage → "The leaderboard is temporarily unavailable, try again in a minute." — never a crash, never the old boards. New-game replies never use `parse_mode` (names are plain text; cards draw names on a canvas). Season number (6) is a constant in `lib/new-game.js` (not in the server's data); tournament name, sponsor and prizes always come from the server.
+
+**Switch-over (owner; after the new server's tester round, ledger T5):**
+1. Get the owner's OK, then merge `new-game-hookup` to `main` and push (Render redeploys the bot). With no new env vars this deploy changes nothing but adds `/classic`. Check `/leaderboard` still shows the old board.
+2. In the bot's Render service set, in ONE env update (one redeploy): `NEW_GAME_API_URL=https://<the new game server>`, `NEW_GAME_ADMIN_TOKEN=<the new service's ADMIN_TOKEN>`, `CLASSIC_WEBAPP_URL=<today's WEBAPP_URL value: this service's /game URL>`, and `WEBAPP_URL=https://<the new game server>/telegram.html`.
+3. Check in Telegram: the log line `New-game mode ON`; `/leaderboard` and `/tournament` show the new boards; `/classic` opens the old game (Autumn Arc winner sees the 🎁 CLAIM button); `/play` opens the new game. If the bot's menu button was set in BotFather to the old URL, change it there too (it is not `WEBAPP_URL`).
+
+**Roll back:** unset `NEW_GAME_API_URL` (or `NEW_GAME_ADMIN_TOKEN`) and set `WEBAPP_URL` back to this service's `/game` URL (one env update). The bot is then exactly as before (old boards; `/classic` = `WEBAPP_URL`). Nothing is written to the new server by a rollback; bans made in new-game mode stay on both sides.
+
+Verification: `tests/new-game.test.js` (client/parsers/texts/flows against a local stand-in server), `tests/new-game-wiring.test.js` (the REAL `bot.js` in a child process through `tests/lib/bot-harness.js`: a recording `node-telegram-bot-api` stub, fake `BOT_TOKEN`, no polling, temp `FLAPPY_DATA_DIR`; both modes), and `node tools/new-game-e2e.cjs [--png-dir=DIR]` (NOT in `npm test`: imports `/opt/flappy-bert-mobile`'s real server read-only, telegram + enforce, fake bot token, verified autopilot runs, then drives `bot.js` through the harness; saves the rendered cards).
 
 ## API endpoints
 - `POST /api/session` — Start anti-cheat game session
@@ -142,4 +173,4 @@ THE RULE (standing, per season): while a prize tournament is live, ship ONLY cha
 - The `archives/` directory contains old versions of files. Don't modify.
 
 ## Tests
-`npm test` runs `node --test tests/*.test.js`. Test mirror files in `tests/lib/` are pure-JS replicas of in-HTML logic (drift risk, accepted per the 2026-04-30 spec). Current count: 249 (21 run-audit, 33 prize-claim — real db.js on an isolated temp DB — + 18 tournament-pause + 7 day-cycle + 6 rules-gate + 7 slowmo-timer + 7 laser-jeet + 24 tournaments-config + 14 score-validation + 7 badge-allowlist + 6 sanitize-name + 6 csv-cell + 6 fx-frenzy-timer + 5 ghost-challenge + 4 tournament-reset + 8 season-label + 4 homing-enemy + 4 fx-spawn-cap + 4 fx-magnet-timer + 3 fx-game-over-sequence + 8 fixed-timestep + 7 rank-nudge + 6 safe-send + 8 reset-tournament-guard + 3 leaderboard-tiebreak + 12 difficulty-curve + 11 coin-economy — the tiebreak suite drives the REAL db.js queries against an isolated temp DB via the `FLAPPY_DATA_DIR` env override in db.js; tests must NEVER touch the live `./flappy_bert.db`). The score-validation + badge-allowlist suites include the 2026-06-19 security regressions (level→score clamp, ungated-badge min-score gate); ghost-challenge covers the Beat-My-Ghost param helpers (`lib/ghost-challenge.js`); tournament-reset covers the time-boundary reset helpers (`lib/tournament-reset.js`).
+`npm test` runs `node --test tests/*.test.js`. Test mirror files in `tests/lib/` are pure-JS replicas of in-HTML logic (drift risk, accepted per the 2026-04-30 spec); `tests/lib/bot-harness.js` + `bot-child.js` run the real `bot.js` with a Telegram stub (new-game wiring tests). Current count: 276 (22 new-game + 5 new-game-wiring, 2026-12-02; then the earlier 249: 21 run-audit, 33 prize-claim — real db.js on an isolated temp DB — + 18 tournament-pause + 7 day-cycle + 6 rules-gate + 7 slowmo-timer + 7 laser-jeet + 24 tournaments-config + 14 score-validation + 7 badge-allowlist + 6 sanitize-name + 6 csv-cell + 6 fx-frenzy-timer + 5 ghost-challenge + 4 tournament-reset + 8 season-label + 4 homing-enemy + 4 fx-spawn-cap + 4 fx-magnet-timer + 3 fx-game-over-sequence + 8 fixed-timestep + 7 rank-nudge + 6 safe-send + 8 reset-tournament-guard + 3 leaderboard-tiebreak + 12 difficulty-curve + 11 coin-economy — the tiebreak suite drives the REAL db.js queries against an isolated temp DB via the `FLAPPY_DATA_DIR` env override in db.js; tests must NEVER touch the live `./flappy_bert.db`). The score-validation + badge-allowlist suites include the 2026-06-19 security regressions (level→score clamp, ungated-badge min-score gate); ghost-challenge covers the Beat-My-Ghost param helpers (`lib/ghost-challenge.js`); tournament-reset covers the time-boundary reset helpers (`lib/tournament-reset.js`).
